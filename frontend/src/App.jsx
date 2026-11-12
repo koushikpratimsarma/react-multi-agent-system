@@ -24,51 +24,59 @@ function App() {
     })
   }, [messages])
 
-  function handleNewChat() {
-    const newChat = {
-      id: Date.now(),
-      title: 'New Conversation',
-      messages: [],
-    }
-
-    setChats((previousChats) => [
-      newChat,
-      ...previousChats,
-    ])
-
-    setCurrentChatId(newChat.id)
-    setMessage('')
+  
+function handleNewChat() {
+  const newChat = {
+    id: Date.now(),
+    title: 'New Conversation',
+    messages: [],
   }
-  function handleSendMessage() {
-    const trimmedMessage = message.trim()
 
-    if (!trimmedMessage) return
+  setChats((previousChats) => [
+    newChat,
+    ...previousChats,
+  ])
 
-    const newMessage = {
-      id: Date.now(),
-      role: 'user',
-      content: trimmedMessage,
-    }
+  setCurrentChatId(newChat.id)
+  setMessage('')
+}
 
-    setChats((previousChats) =>
-      previousChats.map((chat) => {
-        if (chat.id !== currentChatId) {
-          return chat
-        }
+function handleSelectChat(chatId) {
+  setCurrentChatId(chatId)
+  setMessage('')
+}
 
-        return {
-          ...chat,
-          title:
-            chat.messages.length === 0
-              ? trimmedMessage.slice(0, 30)
-              : chat.title,
-          messages: [...chat.messages, newMessage],
-        }
-      })
-    )
+function handleSendMessage() {
+  const trimmedMessage = message.trim()
 
-    setMessage('')
+  if (!trimmedMessage) return
+
+  const newMessage = {
+    id: Date.now(),
+    role: 'user',
+    content: trimmedMessage,
   }
+
+  setChats((previousChats) =>
+    previousChats.map((chat) => {
+      if (chat.id !== currentChatId) {
+        return chat
+      }
+
+      return {
+        ...chat,
+        title:
+          chat.messages.length === 0
+            ? trimmedMessage.slice(0, 30)
+            : chat.title,
+        messages: [...chat.messages, newMessage],
+      }
+    })
+  )
+
+  setMessage('')
+}
+
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
 
@@ -104,16 +112,17 @@ function App() {
           <div className="space-y-2">
 
             {chats.map((chat) => (
-              <div
+              <button
                 key={chat.id}
-                className={`truncate rounded-lg px-3 py-2 text-sm ${
+                onClick={() => handleSelectChat(chat.id)}
+                className={`w-full truncate rounded-lg px-3 py-2 text-left text-sm transition ${
                   chat.id === currentChatId
                     ? 'bg-gray-800 text-white'
-                    : 'text-gray-400'
+                    : 'text-gray-400 hover:bg-gray-800 hover:text-white'
                 }`}
               >
                 {chat.title}
-              </div>
+              </button>
             ))}
 
           </div>
@@ -134,7 +143,7 @@ function App() {
         {/* Top Header */}
         <header className="flex h-16 items-center border-b border-gray-800 px-6">
           <h2 className="text-sm font-medium text-gray-300">
-            New Conversation #{currentChatId}
+            {currentChat?.title || 'New Conversation'}
           </h2>
         </header>
 
@@ -159,7 +168,7 @@ function App() {
             ) : (
               <div className="mx-auto max-w-3xl space-y-6">
 
-                {messages.map((msg) => (
+                {currentChat?.messages.map((msg) => (
                   <div
                     key={msg.id}
                     className="flex justify-end"
