@@ -1,8 +1,15 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 function App() {
   const [message, setMessage] = useState('')
   const [currentChatId, setCurrentChatId] = useState(1)
   const [messages, setMessages] = useState([])
+  const messagesEndRef = useRef(null)
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: 'smooth',
+    })
+  }, [messages])
 
   function handleNewChat() {
     setMessage('')
@@ -114,6 +121,8 @@ function App() {
                     </div>
                   </div>
                 ))}
+                
+                <div ref={messagesEndRef} />
 
               </div>
             )}
