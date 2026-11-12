@@ -1,5 +1,12 @@
-
+import { useState } from 'react'
 function App() {
+  const [message, setMessage] = useState('')
+  const [currentChatId, setCurrentChatId] = useState(1)
+
+  function handleNewChat() {
+    setMessage('')
+    setCurrentChatId((previousId) => previousId + 1)
+  }
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
 
@@ -18,7 +25,10 @@ function App() {
 
         {/* New Chat Button */}
         <div className="p-4">
-          <button className="w-full rounded-lg border border-gray-700 px-4 py-3 text-left text-sm transition hover:bg-gray-800">
+          <button 
+            onClick={handleNewChat}
+          className="w-full rounded-lg border border-gray-700 px-4 py-3 text-left text-sm transition hover:bg-gray-800"
+          >
             + New Chat
           </button>
         </div>
@@ -49,7 +59,7 @@ function App() {
         {/* Top Header */}
         <header className="flex h-16 items-center border-b border-gray-800 px-6">
           <h2 className="text-sm font-medium text-gray-300">
-            New Conversation
+            New Conversation #{currentChatId}
           </h2>
         </header>
 
@@ -73,6 +83,8 @@ function App() {
 
               <input
                 type="text"
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
                 placeholder="Ask anything..."
                 className="flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-500"
               />
