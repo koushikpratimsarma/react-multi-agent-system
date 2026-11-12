@@ -2,15 +2,35 @@ import { useState, useEffect, useRef } from 'react'
 function App() {
   const [message, setMessage] = useState('')
   const messagesEndRef = useRef(null)
-  const [chats, setChats] = useState([
-    {
-      id: 1,
-      title: 'New Conversation',
-      messages: [],
-    },
-  ])
+  const [chats, setChats] = useState(() => {
+    try {
+      const savedChats = localStorage.getItem('research_chats')
 
-  const [currentChatId, setCurrentChatId] = useState(1)
+      return savedChats
+        ? JSON.parse(savedChats)
+        : [
+            {
+              id: 1,
+              title: 'New Conversation',
+              messages: [],
+            },
+          ]
+    } catch (error) {
+      console.error('Failed to load chats:', error)
+
+      return [
+        {
+          id: 1,
+          title: 'New Conversation',
+          messages: [],
+        },
+      ]
+    }
+  })
+
+  const [currentChatId, setCurrentChatId] = useState(
+    () => chats[0]?.id ?? 1
+  )
 
   const currentChat = chats.find(
     (chat) => chat.id === currentChatId
@@ -23,6 +43,13 @@ function App() {
       behavior: 'smooth',
     })
   }, [messages])
+
+  useEffect(() => {
+    localStorage.setItem(
+      'research_chats',
+      JSON.stringify(chats)
+    )
+  }, [chats])
 
   
 function handleNewChat() {
