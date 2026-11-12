@@ -2,11 +2,31 @@ import { useState } from 'react'
 function App() {
   const [message, setMessage] = useState('')
   const [currentChatId, setCurrentChatId] = useState(1)
+  const [messages, setMessages] = useState([])
 
   function handleNewChat() {
     setMessage('')
+    setMessages([])
     setCurrentChatId((previousId) => previousId + 1)
   }
+  function handleSendMessage() {
+  const trimmedMessage = message.trim()
+
+  if (!trimmedMessage) return
+
+  const newMessage = {
+    id: Date.now(),
+    role: 'user',
+    content: trimmedMessage,
+  }
+
+  setMessages((previousMessages) => [
+    ...previousMessages,
+    newMessage,
+  ])
+
+  setMessage('')
+}
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
 
@@ -64,43 +84,79 @@ function App() {
         </header>
 
         {/* Welcome Section */}
-        <section className="flex flex-1 flex-col items-center justify-center px-6">
+        
+        <section className="flex flex-1 flex-col overflow-hidden">
 
-          <div className="mb-8 text-center">
-            <h2 className="mb-3 text-3xl font-semibold">
-              What would you like to research?
-            </h2>
+          {/* Messages Area */}
+          <div className="flex-1 overflow-y-auto px-6 py-8">
 
-            <p className="text-gray-400">
-              Ask questions and let AI agents research the web,
-              news, and academic papers.
-            </p>
+            {messages.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center text-center">
+                <h2 className="mb-3 text-3xl font-semibold">
+                  What would you like to research?
+                </h2>
+
+                <p className="text-gray-400">
+                  Ask questions and let AI agents research the web,
+                  news, and academic papers.
+                </p>
+              </div>
+            ) : (
+              <div className="mx-auto max-w-3xl space-y-6">
+
+                {messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className="flex justify-end"
+                  >
+                    <div className="max-w-[80%] rounded-2xl bg-blue-600 px-5 py-3 text-sm leading-6">
+                      {msg.content}
+                    </div>
+                  </div>
+                ))}
+
+              </div>
+            )}
+
           </div>
 
-          {/* Chat Input - Visual Only */}
-          <div className="w-full max-w-2xl">
-            <div className="flex items-center gap-3 rounded-2xl border border-gray-700 bg-gray-900 p-3 shadow-lg">
+          {/* Message Input */}
+          <div className="px-6 pb-6">
+            <div className="mx-auto w-full max-w-3xl">
 
-              <input
-                type="text"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Ask anything..."
-                className="flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-500"
-              />
+              <div className="flex items-center gap-3 rounded-2xl border border-gray-700 bg-gray-900 p-3 shadow-lg">
 
-              <button className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium transition hover:bg-blue-500">
-                Send
-              </button>
+                <input
+                  type="text"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      handleSendMessage()
+                    }
+                  }}
+                  placeholder="Ask anything..."
+                  className="flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-500"
+                />
+
+                <button
+                  onClick={handleSendMessage}
+                  className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium transition hover:bg-blue-500"
+                >
+                  Send
+                </button>
+
+              </div>
+
+              <p className="mt-3 text-center text-xs text-gray-500">
+                AI-generated responses may contain mistakes.
+              </p>
 
             </div>
-
-            <p className="mt-3 text-center text-xs text-gray-500">
-              AI-generated responses may contain mistakes.
-            </p>
           </div>
 
         </section>
+
 
       </main>
     </div>
