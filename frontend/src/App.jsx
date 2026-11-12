@@ -45,6 +45,31 @@ function handleSelectChat(chatId) {
   setCurrentChatId(chatId)
   setMessage('')
 }
+function handleDeleteChat(chatId) {
+  const remainingChats = chats.filter(
+    (chat) => chat.id !== chatId
+  )
+
+  if (remainingChats.length === 0) {
+    const newChat = {
+      id: Date.now(),
+      title: 'New Conversation',
+      messages: [],
+    }
+
+    setChats([newChat])
+    setCurrentChatId(newChat.id)
+    setMessage('')
+    return
+  }
+
+  setChats(remainingChats)
+
+  if (currentChatId === chatId) {
+    setCurrentChatId(remainingChats[0].id)
+    setMessage('')
+  }
+}
 
 function handleSendMessage() {
   const trimmedMessage = message.trim()
@@ -111,19 +136,37 @@ function handleSendMessage() {
 
           <div className="space-y-2">
 
+            
             {chats.map((chat) => (
-              <button
+              <div
                 key={chat.id}
-                onClick={() => handleSelectChat(chat.id)}
-                className={`w-full truncate rounded-lg px-3 py-2 text-left text-sm transition ${
+                className={`group flex items-center gap-1 rounded-lg ${
                   chat.id === currentChatId
-                    ? 'bg-gray-800 text-white'
-                    : 'text-gray-400 hover:bg-gray-800 hover:text-white'
+                    ? 'bg-gray-800'
+                    : 'hover:bg-gray-800'
                 }`}
               >
-                {chat.title}
-              </button>
+                <button
+                  onClick={() => handleSelectChat(chat.id)}
+                  className={`min-w-0 flex-1 truncate px-3 py-2 text-left text-sm ${
+                    chat.id === currentChatId
+                      ? 'text-white'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  {chat.title}
+                </button>
+
+                <button
+                  onClick={() => handleDeleteChat(chat.id)}
+                  className="mr-2 rounded px-2 py-1 text-gray-500 opacity-0 transition hover:bg-red-600 hover:text-white group-hover:opacity-100"
+                  title="Delete conversation"
+                >
+                  ×
+                </button>
+              </div>
             ))}
+
 
           </div>
         </div>
