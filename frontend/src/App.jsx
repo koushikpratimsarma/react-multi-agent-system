@@ -1,9 +1,22 @@
 import { useState, useEffect, useRef } from 'react'
 function App() {
   const [message, setMessage] = useState('')
-  const [currentChatId, setCurrentChatId] = useState(1)
-  const [messages, setMessages] = useState([])
   const messagesEndRef = useRef(null)
+  const [chats, setChats] = useState([
+    {
+      id: 1,
+      title: 'New Conversation',
+      messages: [],
+    },
+  ])
+
+  const [currentChatId, setCurrentChatId] = useState(1)
+
+  const currentChat = chats.find(
+    (chat) => chat.id === currentChatId
+  )
+
+  const messages = currentChat?.messages ?? []
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -12,28 +25,50 @@ function App() {
   }, [messages])
 
   function handleNewChat() {
+    const newChat = {
+      id: Date.now(),
+      title: 'New Conversation',
+      messages: [],
+    }
+
+    setChats((previousChats) => [
+      newChat,
+      ...previousChats,
+    ])
+
+    setCurrentChatId(newChat.id)
     setMessage('')
-    setMessages([])
-    setCurrentChatId((previousId) => previousId + 1)
   }
   function handleSendMessage() {
-  const trimmedMessage = message.trim()
+    const trimmedMessage = message.trim()
 
-  if (!trimmedMessage) return
+    if (!trimmedMessage) return
 
-  const newMessage = {
-    id: Date.now(),
-    role: 'user',
-    content: trimmedMessage,
+    const newMessage = {
+      id: Date.now(),
+      role: 'user',
+      content: trimmedMessage,
+    }
+
+    setChats((previousChats) =>
+      previousChats.map((chat) => {
+        if (chat.id !== currentChatId) {
+          return chat
+        }
+
+        return {
+          ...chat,
+          title:
+            chat.messages.length === 0
+              ? trimmedMessage.slice(0, 30)
+              : chat.title,
+          messages: [...chat.messages, newMessage],
+        }
+      })
+    )
+
+    setMessage('')
   }
-
-  setMessages((previousMessages) => [
-    ...previousMessages,
-    newMessage,
-  ])
-
-  setMessage('')
-}
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
 
@@ -66,9 +101,22 @@ function App() {
             Recent Conversations
           </p>
 
-          <p className="rounded-lg px-3 py-2 text-sm text-gray-400">
-            No conversations yet
-          </p>
+          <div className="space-y-2">
+
+            {chats.map((chat) => (
+              <div
+                key={chat.id}
+                className={`truncate rounded-lg px-3 py-2 text-sm ${
+                  chat.id === currentChatId
+                    ? 'bg-gray-800 text-white'
+                    : 'text-gray-400'
+                }`}
+              >
+                {chat.title}
+              </div>
+            ))}
+
+          </div>
         </div>
 
         {/* Sidebar Footer */}
@@ -121,7 +169,7 @@ function App() {
                     </div>
                   </div>
                 ))}
-                
+
                 <div ref={messagesEndRef} />
 
               </div>
