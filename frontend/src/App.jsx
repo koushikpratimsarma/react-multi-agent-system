@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 function App() {
   const [message, setMessage] = useState('')
   const messagesEndRef = useRef(null)
+  const [isTyping, setIsTyping] = useState(false)
   const [chats, setChats] = useState(() => {
     try {
       const savedChats = localStorage.getItem('research_chats')
@@ -101,7 +102,7 @@ function handleDeleteChat(chatId) {
 function handleSendMessage() {
   const trimmedMessage = message.trim()
 
-  if (!trimmedMessage) return
+  if (!trimmedMessage || isTyping) return
 
   const newMessage = {
     id: Date.now(),
@@ -109,17 +110,9 @@ function handleSendMessage() {
     content: trimmedMessage,
   }
 
-  const assistantMessage = {
-    id: Date.now() + 1,
-    role: 'assistant',
-    content: 'Hello! I am your AI Research Assistant.',
-  }
-
   setChats((previousChats) =>
     previousChats.map((chat) => {
-      if (chat.id !== currentChatId) {
-        return chat
-      }
+      if (chat.id !== currentChatId) return chat
 
       return {
         ...chat,
@@ -127,12 +120,35 @@ function handleSendMessage() {
           chat.messages.length === 0
             ? trimmedMessage.slice(0, 30)
             : chat.title,
-        messages: [...chat.messages, newMessage, assistantMessage],
+        messages: [...chat.messages, newMessage],
       }
     })
   )
 
   setMessage('')
+  setIsTyping(true)
+
+  // Temporary simulated AI response
+  setTimeout(() => {
+    const assistantMessage = {
+      id: Date.now(),
+      role: 'assistant',
+      content: 'Hello! I am your AI Research Assistant.',
+    }
+
+    setChats((previousChats) =>
+      previousChats.map((chat) =>
+        chat.id === currentChatId
+          ? {
+              ...chat,
+              messages: [...chat.messages, assistantMessage],
+            }
+          : chat
+      )
+    )
+
+    setIsTyping(false)
+  }, 2000)
 }
 
   return (
@@ -282,6 +298,18 @@ function handleSendMessage() {
                     )}
                   </div>
                 ))}
+
+                {isTyping && (
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-xs font-bold">
+                      AI
+                    </div>
+
+                    <div className="rounded-2xl bg-gray-800 px-5 py-3 text-sm text-gray-300">
+                      AI is thinking...
+                    </div>
+                  </div>
+                )}
 
 
 
