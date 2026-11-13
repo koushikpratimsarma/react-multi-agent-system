@@ -109,6 +109,12 @@ function handleSendMessage() {
     content: trimmedMessage,
   }
 
+  const assistantMessage = {
+    id: Date.now() + 1,
+    role: 'assistant',
+    content: 'Hello! I am your AI Research Assistant.',
+  }
+
   setChats((previousChats) =>
     previousChats.map((chat) => {
       if (chat.id !== currentChatId) {
@@ -121,7 +127,7 @@ function handleSendMessage() {
           chat.messages.length === 0
             ? trimmedMessage.slice(0, 30)
             : chat.title,
-        messages: [...chat.messages, newMessage],
+        messages: [...chat.messages, newMessage, assistantMessage],
       }
     })
   )
@@ -237,17 +243,47 @@ function handleSendMessage() {
               </div>
             ) : (
               <div className="mx-auto max-w-3xl space-y-6">
-
+                
                 {currentChat?.messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className="flex justify-end"
+                    className={`flex gap-3 ${
+                      msg.role === 'user'
+                        ? 'justify-end'
+                        : 'justify-start'
+                    }`}
                   >
-                    <div className="max-w-[80%] rounded-2xl bg-blue-600 px-5 py-3 text-sm leading-6">
-                      {msg.content}
+                    {msg.role === 'assistant' && (
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold">
+                        AI
+                      </div>
+                    )}
+
+                    <div className="max-w-[80%]">
+                      <p className="mb-1 text-xs font-medium text-gray-400">
+                        {msg.role === 'user' ? 'You' : 'AI Assistant'}
+                      </p>
+
+                      <div
+                        className={`rounded-2xl px-5 py-3 text-sm leading-6 ${
+                          msg.role === 'user'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-gray-800 text-gray-200'
+                        }`}
+                      >
+                        {msg.content}
+                      </div>
                     </div>
+
+                    {msg.role === 'user' && (
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-700 text-xs font-bold">
+                        U
+                      </div>
+                    )}
                   </div>
                 ))}
+
+
 
                 <div ref={messagesEndRef} />
 
