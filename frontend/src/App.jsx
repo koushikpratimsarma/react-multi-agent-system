@@ -299,17 +299,27 @@ function handleSendMessage() {
                   </div>
                 ))}
 
+                
                 {isTyping && (
                   <div className="flex items-center gap-3">
                     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-xs font-bold">
                       AI
                     </div>
 
-                    <div className="rounded-2xl bg-gray-800 px-5 py-3 text-sm text-gray-300">
-                      AI is thinking...
+                    <div className="flex items-center gap-3 rounded-2xl bg-gray-800 px-5 py-3">
+                      <div className="flex items-center gap-1">
+                        <span className="typing-dot h-2 w-2 rounded-full bg-gray-300"></span>
+                        <span className="typing-dot h-2 w-2 rounded-full bg-gray-300"></span>
+                        <span className="typing-dot h-2 w-2 rounded-full bg-gray-300"></span>
+                      </div>
+
+                      <span className="text-sm text-gray-400">
+                        Thinking
+                      </span>
                     </div>
                   </div>
                 )}
+
 
 
 
