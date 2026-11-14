@@ -3,6 +3,9 @@ import { useState, useEffect, useRef } from 'react'
 import Auth from './components/Auth'
 import { getCurrentUser } from './api/auth'
 import { streamChat } from './api/chat'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import rehypeHighlight from 'rehype-highlight'
 import {
   getConversations,
   getConversationMessages,
@@ -555,7 +558,20 @@ if (!user) {
                             : 'bg-gray-800 text-gray-200'
                         }`}
                       >
-                        {msg.content || (
+                        {msg.content ? (
+                          msg.role === 'assistant' ? (
+                            <div className="markdown-content">
+                              <ReactMarkdown
+                                remarkPlugins={[remarkGfm]}
+                                rehypePlugins={[rehypeHighlight]}
+                              >
+                                {msg.content}
+                              </ReactMarkdown>
+                            </div>
+                          ) : (
+                            msg.content
+                          )
+                        ) : (
                           <span className="text-gray-400 animate-pulse">
                             Thinking...
                           </span>

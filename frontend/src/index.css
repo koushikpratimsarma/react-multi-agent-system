@@ -32,3 +32,30 @@ body {
 .typing-dot:nth-child(3) {
   animation-delay: 0.4s;
 }
+
+
+/* Markdown code blocks */
+.markdown-content pre {
+  background-color: #111827;
+  border: 1px solid #374151;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+  overflow-x: auto;
+}
+
+.markdown-content pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* Inline code */
+.markdown-content :not(pre) > code {
+  background-color: #374151;
+  color: #93c5fd;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 13px;
+}
