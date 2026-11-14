@@ -7,31 +7,13 @@ function App() {
   const [message, setMessage] = useState('')
   const messagesEndRef = useRef(null)
   const [isTyping, setIsTyping] = useState(false)
-  const [chats, setChats] = useState(() => {
-    try {
-      const savedChats = localStorage.getItem('research_chats')
-
-      return savedChats
-        ? JSON.parse(savedChats)
-        : [
-            {
-              id: 1,
-              title: 'New Conversation',
-              messages: [],
-            },
-          ]
-    } catch (error) {
-      console.error('Failed to load chats:', error)
-
-      return [
-        {
-          id: 1,
-          title: 'New Conversation',
-          messages: [],
-        },
-      ]
-    }
-  })
+  const [chats, setChats] = useState([
+  {
+    id: 1,
+    title: 'New Conversation',
+    messages: [],
+  },
+])
 
   const [currentChatId, setCurrentChatId] = useState(
     () => chats[0]?.id ?? 1
@@ -45,7 +27,7 @@ function App() {
 
   const [user, setUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
-
+  const [chatOwner, setChatOwner] = useState(null)
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
       behavior: 'smooth',
@@ -53,11 +35,13 @@ function App() {
   }, [messages])
 
   useEffect(() => {
+    if (!user?.username || chatOwner !== user.username) return
+
     localStorage.setItem(
-      'research_chats',
+      `research_chats_${user.username}`,
       JSON.stringify(chats)
     )
-  }, [chats])
+  }, [chats, user, chatOwner])
 
   useEffect(() => {
     async function checkAuth() {
@@ -82,6 +66,32 @@ function App() {
     checkAuth()
   }, [])
   
+  useEffect(() => {
+    if (!user?.username) return
+
+    const storageKey = `research_chats_${user.username}`
+
+    try {
+      const savedChats = localStorage.getItem(storageKey)
+
+      setChats(
+        savedChats
+          ? JSON.parse(savedChats)
+          : [
+              {
+                id: Date.now(),
+                title: 'New Conversation',
+                messages: [],
+              },
+            ]
+      )
+    } catch (error) {
+      console.error('Failed to load user chats:', error)
+    }
+
+    setChatOwner(user.username)
+  }, [user])
+
 function handleNewChat() {
   const newChat = {
     id: Date.now(),
