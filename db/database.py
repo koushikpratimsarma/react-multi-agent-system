@@ -119,6 +119,48 @@ async def verify_conversation_owner(
             result = await cur.fetchone()
             return result[0]
 
+
+async def delete_conversation(thread_id: str, user_id: int) -> bool:
+    """Delete a conversation belonging to the specified user."""
+
+    async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
+        async with conn.cursor() as cur:
+            # Confirm ownership
+            await cur.execute(
+                """
+                SELECT 1 FROM conversations
+                WHERE thread_id = %s AND user_id = %s
+                """,
+                (thread_id, user_id),
+            )
+
+            if not await cur.fetchone():
+                return False
+
+            # Delete associated messages
+            await cur.execute(
+                "DELETE FROM chat_messages WHERE thread_id = %s",
+                (thread_id,),
+            )
+
+            # Delete associated tool calls
+            await cur.execute(
+                "DELETE FROM tool_calls WHERE thread_id = %s",
+                (thread_id,),
+            )
+
+            # Delete the conversation
+            await cur.execute(
+                """
+                DELETE FROM conversations
+                WHERE thread_id = %s AND user_id = %s
+                """,
+                (thread_id, user_id),
+            )
+
+            return cur.rowcount > 0
+
+
 def save_message(
     thread_id: str,
     role: str,
