@@ -32,6 +32,7 @@ function App() {
 
   const [user, setUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
+  const [openMenuChatId, setOpenMenuChatId] = useState(null)
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -396,10 +397,11 @@ if (!user) {
           <div className="space-y-2">
 
             
+            
             {chats.map((chat) => (
               <div
                 key={chat.id}
-                className={`group flex items-center gap-1 rounded-lg ${
+                className={`group relative flex items-center gap-1 rounded-lg ${
                   chat.id === currentChatId
                     ? 'bg-gray-800'
                     : 'hover:bg-gray-800'
@@ -416,15 +418,39 @@ if (!user) {
                   {chat.title}
                 </button>
 
+                {/* Three-dot menu button */}
                 <button
-                  onClick={() => handleDeleteChat(chat.id)}
-                  className="mr-2 rounded px-2 py-1 text-gray-500 opacity-0 transition hover:bg-red-600 hover:text-white group-hover:opacity-100"
-                  title="Delete conversation"
+                  onClick={() =>
+                    setOpenMenuChatId(
+                      openMenuChatId === chat.id ? null : chat.id
+                    )
+                  }
+                  className="mr-2 rounded px-2 py-1 text-gray-400 opacity-0 transition hover:bg-gray-700 hover:text-white group-hover:opacity-100 focus:opacity-100"
+                  title="Conversation options"
                 >
-                  ×
+                  ⋯
                 </button>
+
+                {/* Dropdown menu */}
+                {openMenuChatId === chat.id && (
+                  <div className="absolute right-2 top-full z-20 mt-1 w-36 rounded-lg border border-gray-700 bg-gray-800 p-1 shadow-xl">
+
+                    <button
+                      onClick={() => {
+                        setOpenMenuChatId(null)
+                        handleDeleteChat(chat.id)
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-red-400 transition hover:bg-red-600 hover:text-white"
+                    >
+                      <span>🗑</span>
+                      Delete
+                    </button>
+
+                  </div>
+                )}
               </div>
             ))}
+
 
 
           </div>
