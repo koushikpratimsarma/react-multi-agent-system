@@ -181,6 +181,11 @@ async function handleDeleteChat(chatId) {
   )
 
   if (!chatToDelete) return
+  const confirmed = window.confirm(
+    `Are you sure you want to delete "${chatToDelete.title}"?`
+  )
+
+  if (!confirmed) return
 
   try {
     // Delete from PostgreSQL if this chat has a backend thread ID
