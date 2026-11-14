@@ -11,6 +11,7 @@ from auth.router import page_router as auth_page_router
 from db.database import init_db
 from api.router.chat import router as chat_router
 from api.router.root import router as root_router
+from api.router.conversations import router as conversations_router
 
 
 @asynccontextmanager
@@ -50,6 +51,7 @@ app.include_router(root_router)
 app.include_router(auth_page_router)
 app.include_router(auth_api_router)
 app.include_router(chat_router)
+app.include_router(conversations_router)
 
 @app.get("/health")
 def health_check():

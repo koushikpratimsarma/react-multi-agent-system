@@ -51,8 +51,73 @@ def init_db():
                 """
             )
 
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS conversations (
+                    thread_id TEXT PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL DEFAULT 'New Chat',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+                """
+            )
+
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_conversations_user_id
+                ON conversations(user_id)
+                """
+            )
+
         conn.commit()
 
+async def create_conversation(
+    thread_id: str,
+    user_id: int,
+    title: str = "New Chat",
+):
+    """Create a conversation owned by a specific user."""
+
+    async with await psycopg.AsyncConnection.connect(
+        POSTGRES_URI
+    ) as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                INSERT INTO conversations (thread_id, user_id, title)
+                VALUES (%s, %s, %s)
+                """,
+                (thread_id, user_id, title),
+            )
+
+        await conn.commit()
+
+
+async def verify_conversation_owner(
+    thread_id: str,
+    user_id: int,
+) -> bool:
+    """Check whether a conversation belongs to the given user."""
+
+    async with await psycopg.AsyncConnection.connect(
+        POSTGRES_URI
+    ) as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM conversations
+                    WHERE thread_id = %s
+                    AND user_id = %s
+                )
+                """,
+                (thread_id, user_id),
+            )
+
+            result = await cur.fetchone()
+            return result[0]
 
 def save_message(
     thread_id: str,
@@ -81,54 +146,113 @@ def save_message(
 
 async def async_save_message(
     thread_id: str,
+    user_id: int,
     role: str,
     content: str,
     agent_name: str = None,
 ):
+    """Save a message only if the conversation belongs to the user."""
+
     async with await psycopg.AsyncConnection.connect(
         POSTGRES_URI
     ) as conn:
-
         async with conn.cursor() as cur:
             await cur.execute(
                 """
                 INSERT INTO chat_messages
-                (thread_id, role, agent_name, content)
-                VALUES (%s, %s, %s, %s)
+                    (thread_id, role, agent_name, content)
+                SELECT %s, %s, %s, %s
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM conversations
+                    WHERE thread_id = %s
+                    AND user_id = %s
+                )
                 """,
                 (
                     thread_id,
                     role,
                     agent_name,
                     content,
+                    thread_id,
+                    user_id,
                 ),
             )
+
+            if cur.rowcount == 0:
+                raise PermissionError(
+                    "Conversation not found or access denied."
+                )
 
         await conn.commit()
 
 async def get_messages(
     thread_id: str,
+    user_id: int,
 ) -> list[dict]:
-    """Load all messages for a thread, ordered by creation time."""
+    """Load messages only if the conversation belongs to the user."""
+
     async with await psycopg.AsyncConnection.connect(
         POSTGRES_URI
     ) as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
                 """
-                SELECT role, agent_name, content
-                FROM chat_messages
-                WHERE thread_id = %s
-                ORDER BY created_at ASC
+                SELECT
+                    cm.role,
+                    cm.agent_name,
+                    cm.content
+                FROM chat_messages AS cm
+                INNER JOIN conversations AS c
+                    ON cm.thread_id = c.thread_id
+                WHERE c.thread_id = %s
+                AND c.user_id = %s
+                ORDER BY cm.created_at ASC
                 """,
-                (thread_id,),
+                (thread_id, user_id),
             )
+
             rows = await cur.fetchall()
+
             return [
                 {
                     "role": row["role"],
                     "content": row["content"],
                     "agent_name": row["agent_name"],
+                }
+                for row in rows
+            ]
+
+
+async def list_conversations(user_id: int) -> list[dict]:
+    """Return all conversations belonging to a specific user."""
+
+    async with await psycopg.AsyncConnection.connect(
+        POSTGRES_URI
+    ) as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                """
+                SELECT
+                    thread_id,
+                    title,
+                    created_at,
+                    updated_at
+                FROM conversations
+                WHERE user_id = %s
+                ORDER BY updated_at DESC
+                """,
+                (user_id,),
+            )
+
+            rows = await cur.fetchall()
+
+            return [
+                {
+                    "thread_id": row["thread_id"],
+                    "title": row["title"],
+                    "created_at": row["created_at"],
+                    "updated_at": row["updated_at"],
                 }
                 for row in rows
             ]
@@ -178,7 +302,7 @@ def get_user(username: str):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT username, password_hash, is_admin
+                SELECT id, username, password_hash, is_admin
                 FROM users
                 WHERE lower(username) = lower(%s)
                 """,
