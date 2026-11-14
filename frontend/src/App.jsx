@@ -1,4 +1,8 @@
+
 import { useState, useEffect, useRef } from 'react'
+import Auth from './components/Auth'
+import { getCurrentUser } from './api/auth'
+import { streamChat } from './api/chat'
 function App() {
   const [message, setMessage] = useState('')
   const messagesEndRef = useRef(null)
@@ -39,6 +43,9 @@ function App() {
 
   const messages = currentChat?.messages ?? []
 
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
       behavior: 'smooth',
@@ -52,6 +59,28 @@ function App() {
     )
   }, [chats])
 
+  useEffect(() => {
+    async function checkAuth() {
+      const token = localStorage.getItem('access_token')
+
+      if (!token) {
+        setAuthLoading(false)
+        return
+      }
+
+      try {
+        const currentUser = await getCurrentUser(token)
+        setUser(currentUser)
+      } catch (error) {
+        localStorage.removeItem('access_token')
+        setUser(null)
+      } finally {
+        setAuthLoading(false)
+      }
+    }
+
+    checkAuth()
+  }, [])
   
 function handleNewChat() {
   const newChat = {
@@ -99,10 +128,20 @@ function handleDeleteChat(chatId) {
   }
 }
 
-function handleSendMessage() {
+
+async function handleSendMessage() {
   const trimmedMessage = message.trim()
 
   if (!trimmedMessage || isTyping) return
+
+  const token = localStorage.getItem('access_token')
+
+  if (!token) {
+    handleLogout()
+    return
+  }
+
+  const chatId = currentChatId
 
   const newMessage = {
     id: Date.now(),
@@ -110,47 +149,124 @@ function handleSendMessage() {
     content: trimmedMessage,
   }
 
-  setChats((previousChats) =>
-    previousChats.map((chat) => {
-      if (chat.id !== currentChatId) return chat
+  const assistantMessageId = Date.now() + 1
 
-      return {
-        ...chat,
-        title:
-          chat.messages.length === 0
-            ? trimmedMessage.slice(0, 30)
-            : chat.title,
-        messages: [...chat.messages, newMessage],
-      }
-    })
+  const assistantMessage = {
+    id: assistantMessageId,
+    role: 'assistant',
+    content: '',
+  }
+
+  setChats((previousChats) =>
+    previousChats.map((chat) =>
+      chat.id === chatId
+        ? {
+            ...chat,
+            title:
+              chat.messages.length === 0
+                ? trimmedMessage.slice(0, 30)
+                : chat.title,
+            messages: [
+              ...chat.messages,
+              newMessage,
+              assistantMessage,
+            ],
+          }
+        : chat
+    )
   )
 
   setMessage('')
   setIsTyping(true)
 
-  // Temporary simulated AI response
-  setTimeout(() => {
-    const assistantMessage = {
-      id: Date.now(),
-      role: 'assistant',
-      content: 'Hello! I am your AI Research Assistant.',
-    }
+  try {
+    const chat = chats.find((item) => item.id === chatId)
+
+    await streamChat({
+      message: trimmedMessage,
+      threadId: chat?.thread_id ?? null,
+      token,
+
+      onEvent: (event) => {
+        if (event.type === 'thread_id') {
+          setChats((previousChats) =>
+            previousChats.map((item) =>
+              item.id === chatId
+                ? { ...item, thread_id: event.data }
+                : item
+            )
+          )
+        }
+
+        if (event.type === 'token') {
+          const tokenText =
+            typeof event.data === 'string'
+              ? event.data
+              : event.data?.content ?? ''
+
+          setChats((previousChats) =>
+            previousChats.map((item) =>
+              item.id === chatId
+                ? {
+                    ...item,
+                    messages: item.messages.map((msg) =>
+                      msg.id === assistantMessageId
+                        ? {
+                            ...msg,
+                            content: msg.content + tokenText,
+                          }
+                        : msg
+                    ),
+                  }
+                : item
+            )
+          )
+        }
+      },
+    })
+  } catch (error) {
+    console.error('Chat request failed:', error)
 
     setChats((previousChats) =>
-      previousChats.map((chat) =>
-        chat.id === currentChatId
+      previousChats.map((item) =>
+        item.id === chatId
           ? {
-              ...chat,
-              messages: [...chat.messages, assistantMessage],
+              ...item,
+              messages: item.messages.map((msg) =>
+                msg.id === assistantMessageId
+                  ? {
+                      ...msg,
+                      content:
+                        'Sorry, something went wrong. Please try again.',
+                    }
+                  : msg
+              ),
             }
-          : chat
+          : item
       )
     )
-
+  } finally {
     setIsTyping(false)
-  }, 2000)
+  }
 }
 
+
+function handleLogout() {
+  localStorage.removeItem('access_token')
+  setUser(null)
+}
+
+if (authLoading) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#0b0f19] text-white">
+      Checking authentication...
+    </div>
+  )
+}
+
+if (!user) {
+  return <Auth onAuthSuccess={(data) => setUser(data.user)} />
+}
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
 
@@ -237,6 +353,12 @@ function handleSendMessage() {
           <h2 className="text-sm font-medium text-gray-300">
             {currentChat?.title || 'New Conversation'}
           </h2>
+          <button
+            onClick={handleLogout}
+            className="w-full mt-4 rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 hover:bg-gray-800"
+          >
+            Logout
+          </button>
         </header>
 
         {/* Welcome Section */}
@@ -276,9 +398,6 @@ function handleSendMessage() {
                     )}
 
                     <div className="max-w-[80%]">
-                      <p className="mb-1 text-xs font-medium text-gray-400">
-                        {msg.role === 'user' ? 'You' : 'AI Assistant'}
-                      </p>
 
                       <div
                         className={`rounded-2xl px-5 py-3 text-sm leading-6 ${
@@ -287,7 +406,11 @@ function handleSendMessage() {
                             : 'bg-gray-800 text-gray-200'
                         }`}
                       >
-                        {msg.content}
+                        {msg.content || (
+                          <span className="text-gray-400 animate-pulse">
+                            Thinking...
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -298,29 +421,6 @@ function handleSendMessage() {
                     )}
                   </div>
                 ))}
-
-                
-                {isTyping && (
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-xs font-bold">
-                      AI
-                    </div>
-
-                    <div className="flex items-center gap-3 rounded-2xl bg-gray-800 px-5 py-3">
-                      <div className="flex items-center gap-1">
-                        <span className="typing-dot h-2 w-2 rounded-full bg-gray-300"></span>
-                        <span className="typing-dot h-2 w-2 rounded-full bg-gray-300"></span>
-                        <span className="typing-dot h-2 w-2 rounded-full bg-gray-300"></span>
-                      </div>
-
-                      <span className="text-sm text-gray-400">
-                        Thinking
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-
 
 
                 <div ref={messagesEndRef} />
