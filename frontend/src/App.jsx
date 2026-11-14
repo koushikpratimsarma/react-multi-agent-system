@@ -425,12 +425,47 @@ if (!user) {
           </div>
         </div>
 
-        {/* Sidebar Footer */}
-        <div className="border-t border-gray-800 p-4">
-          <p className="text-sm text-gray-400">
-            AI Research System
-          </p>
+        
+        {/* Sidebar Footer - User Account */}
+        <div className="relative border-t border-gray-800 p-3">
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg p-2 transition hover:bg-gray-800">
+
+              {/* User Avatar */}
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-semibold text-white">
+                {user?.username?.charAt(0).toUpperCase() || 'U'}
+              </div>
+
+              {/* Username */}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-white">
+                  {user?.username || 'User'}
+                </p>
+                <p className="text-xs text-gray-500">
+                  Account
+                </p>
+              </div>
+
+              <span className="text-gray-400 transition group-open:rotate-180">
+                ▼
+              </span>
+            </summary>
+
+            {/* Account Dropdown */}
+            <div className="absolute bottom-full left-3 right-3 mb-2 rounded-xl border border-gray-700 bg-gray-800 p-2 shadow-xl">
+
+              <button
+                onClick={handleLogout}
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-gray-300 transition hover:bg-red-600 hover:text-white"
+              >
+                <span>↪</span>
+                Logout
+              </button>
+
+            </div>
+          </details>
         </div>
+
 
       </aside>
 
@@ -442,12 +477,6 @@ if (!user) {
           <h2 className="text-sm font-medium text-gray-300">
             {currentChat?.title || 'New Conversation'}
           </h2>
-          <button
-            onClick={handleLogout}
-            className="w-full mt-4 rounded-lg border border-gray-700 px-4 py-2 text-sm text-gray-300 hover:bg-gray-800"
-          >
-            Logout
-          </button>
         </header>
 
         {/* Welcome Section */}
