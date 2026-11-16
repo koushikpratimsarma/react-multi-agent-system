@@ -29,11 +29,6 @@ async def ask_web_agent(messages, runtime: ToolRuntime):
 
     final_answer = ""
     writer = runtime.stream_writer
-    writer({
-        "event_type": "agent_start",
-        "agent": "web_agent",
-        "message": "Web agent started",
-    })
     query = messages
 
     if isinstance(messages, list) and messages:
@@ -49,6 +44,14 @@ async def ask_web_agent(messages, runtime: ToolRuntime):
             )
     if not isinstance(query, str):
         query = str(query)
+    # WEB AGENT START
+    writer({
+        "event_type": "agent_start",
+        "agent": "web_agent",
+        "parent_agent": "supervisor_agent",
+        "message": "Web agent started",
+        "task": query,
+    })
 
     writer({
         "event_type": "subagent_query",
@@ -126,6 +129,7 @@ async def ask_web_agent(messages, runtime: ToolRuntime):
         "event_type": "agent_complete",
         "agent": "web_agent",
         "message": "Web agent completed",
+        "has_result": bool(final_answer),
     })
-    
+        
     return final_answer

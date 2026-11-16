@@ -33,13 +33,6 @@ async def ask_arxiv_agent(
     final_answer = ""
     writer = runtime.stream_writer
 
-    # ARXIV AGENT START
-    writer({
-        "event_type": "agent_start",
-        "agent": "arxiv_agent",
-        "message": "ArXiv agent started",
-    })
-
     # SUB-AGENT QUERY
     query = messages
 
@@ -56,6 +49,14 @@ async def ask_arxiv_agent(
             )
     if not isinstance(query, str):
         query = str(query)
+
+    writer({
+        "event_type": "agent_start",
+        "agent": "arxiv_agent",
+        "parent_agent": "research_agent",
+        "message": "ArXiv agent started",
+        "task": query,
+    })
     writer({
         "event_type": "subagent_query",
         "agent": "arxiv_agent",
@@ -136,6 +137,7 @@ async def ask_arxiv_agent(
         "event_type": "agent_complete",
         "agent": "arxiv_agent",
         "message": "ArXiv agent completed",
+        "has_result": bool(final_answer),
     })
     
     return final_answer

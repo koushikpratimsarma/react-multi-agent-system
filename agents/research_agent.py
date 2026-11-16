@@ -33,14 +33,14 @@ async def ask_research_agent(messages, runtime: ToolRuntime):
     writer = runtime.stream_writer
 
     # RESEARCH AGENT START
-    writer({
-        "event_type": "agent_start",
-        "agent": "research_agent",
-        "message": "Research agent started",
-    })
+    # writer({
+    #     "event_type": "agent_start",
+    #     "agent": "research_agent",
+    #     "message": "Research agent started",
+    # })
 
     # SUB-AGENT QUERY
-    query = messages
+    query = ""
 
     if isinstance(messages, list) and messages:
         last_message = messages[-1]
@@ -48,13 +48,22 @@ async def ask_research_agent(messages, runtime: ToolRuntime):
         if isinstance(last_message, dict):
             query = last_message.get("content", "")
         else:
-            query = getattr(
-                last_message,
-                "content",
-                str(last_message),
-            )
+            query = getattr(last_message, "content", str(last_message))
+
+    elif isinstance(messages, str):
+        query = messages
+
     if not isinstance(query, str):
         query = str(query)
+
+    # RESEARCH AGENT START
+    writer({
+        "event_type": "agent_start",
+        "agent": "research_agent",
+        "parent_agent": "supervisor_agent",
+        "message": "Research agent started",
+        "task": query,
+    })
     writer({
         "event_type": "subagent_query",
         "agent": "research_agent",
@@ -123,11 +132,14 @@ async def ask_research_agent(messages, runtime: ToolRuntime):
                             final_answer = content
 
     # SAVE RESEARCH RESULT
+    user_id = runtime.config["configurable"]["user_id"]
+
     await async_save_message(
-    thread_id=research_thread_id,
-    role="agent",
-    content=final_answer,
-    agent_name="research_agent",
+        thread_id=supervisor_thread_id,
+        user_id=user_id,
+        role="assistant",
+        content=final_answer,
+        agent_name="research_agent",
     )
 
     # RESEARCH AGENT COMPLETE
@@ -138,4 +150,3 @@ async def ask_research_agent(messages, runtime: ToolRuntime):
     })
 
     return final_answer
-

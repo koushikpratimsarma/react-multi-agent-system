@@ -93,6 +93,7 @@ async def ask_deep_research_agent(
 
     # RUN INTERNAL DEEP RESEARCH AGENT
     supervisor_thread_id = runtime.config["configurable"]["thread_id"]
+    user_id = runtime.config["configurable"]["user_id"]
     deep_thread_id = f"{supervisor_thread_id}_deep_research"
 
     async for chunk in deep_research_agent.astream(
@@ -142,8 +143,9 @@ async def ask_deep_research_agent(
 
     # SAVE RESULT
     await async_save_message(
-        thread_id=deep_thread_id,
-        role="agent",
+        thread_id=supervisor_thread_id,
+        user_id=user_id,
+        role="assistant",
         content=final_answer,
         agent_name="deep_research_agent",
     )

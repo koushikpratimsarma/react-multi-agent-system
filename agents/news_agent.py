@@ -30,12 +30,6 @@ async def ask_news_agent(messages, runtime: ToolRuntime):
     #thread_id = "news_thread"
     writer = runtime.stream_writer
 
-    writer({
-        "event_type": "agent_start",
-        "agent": "news_agent",
-        "message": "News agent started",
-    })
-
     query = messages
 
     if isinstance(messages, list) and messages:
@@ -51,6 +45,14 @@ async def ask_news_agent(messages, runtime: ToolRuntime):
             )
     if not isinstance(query, str):
         query = str(query)
+
+    writer({
+        "event_type": "agent_start",
+        "agent": "news_agent",
+        "parent_agent": "supervisor_agent",
+        "message": "News agent started",
+        "task": query,
+    })
     writer({
         "event_type": "subagent_query",
         "agent": "news_agent",
@@ -108,6 +110,7 @@ async def ask_news_agent(messages, runtime: ToolRuntime):
         "event_type": "agent_complete",
         "agent": "news_agent",
         "message": "News agent completed",
+        "has_result": bool(final_answer),
     })
     
     return final_answer
