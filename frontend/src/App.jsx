@@ -62,6 +62,278 @@ function CodeBlock({ children }) {
 }
 
 
+function CopyResponse({ content }) {
+  const [copied, setCopied] = useState(false)
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(content)
+      setCopied(true)
+
+      setTimeout(() => {
+        setCopied(false)
+      }, 2000)
+    } catch (error) {
+      console.error('Failed to copy response:', error)
+    }
+  }
+
+  return (
+    <button
+      onClick={handleCopy}
+      className="mt-2 flex items-center gap-2 rounded-md px-2 py-1 text-xs text-gray-500 transition hover:bg-gray-800 hover:text-white"
+      title="Copy response"
+    >
+      {copied ? (
+        <>
+          <span>✓</span>
+          Copied!
+        </>
+      ) : (
+        <>
+          <span>▢</span>
+          Copy
+        </>
+      )}
+    </button>
+  )
+}
+
+
+function ActivityTimeline({ activity = [] }) {
+  if (!activity.length) return null
+
+  const formatName = (name = '') =>
+    name
+      .replace(/_agent$/, '')
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (char) => char.toUpperCase())
+
+  const formatTask = (task) => {
+    if (!task) return ''
+
+    if (typeof task !== 'string') {
+      return String(task)
+    }
+
+    try {
+      const parsed = JSON.parse(task)
+
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const lastMessage = parsed[parsed.length - 1]
+        return lastMessage.content || task
+      }
+
+      if (parsed && typeof parsed === 'object') {
+        return parsed.content || task
+      }
+    } catch {
+      // Task is already a normal text string.
+    }
+
+    return task
+  }
+
+  const executions = []
+  const activeAgents = new Map()
+  let executionId = 0
+
+  const getActiveAgent = (agentName) => {
+    const stack = activeAgents.get(agentName)
+    return stack?.[stack.length - 1]
+  }
+
+  activity.forEach((event) => {
+    const agentName = event.agent
+
+    if (event.event_type === 'agent_start') {
+      const parent = getActiveAgent(event.parent_agent)
+
+      const execution = {
+        id: executionId++,
+        agent: agentName,
+        task: formatTask(event.task),
+        status: 'Running',
+        tools: [],
+        children: [],
+      }
+
+      if (parent) {
+        parent.children.push(execution)
+      } else {
+        executions.push(execution)
+      }
+
+      const stack = activeAgents.get(agentName) || []
+      stack.push(execution)
+      activeAgents.set(agentName, stack)
+
+      return
+    }
+
+    const currentExecution = getActiveAgent(agentName)
+
+    if (!currentExecution) return
+
+    if (
+      event.event_type === 'tool_start' ||
+      event.event_type === 'tool_progress' ||
+      event.event_type === 'tool_complete' ||
+      event.event_type === 'tool_error'
+    ) {
+      let toolRun = currentExecution.tools
+        .slice()
+        .reverse()
+        .find(
+          (tool) =>
+            tool.name === event.tool &&
+            tool.status === 'Running'
+        )
+
+      if (event.event_type === 'tool_start' || !toolRun) {
+        toolRun = {
+          id: executionId++,
+          name: event.tool || 'Unknown Tool',
+          status: 'Running',
+          events: [],
+        }
+
+        currentExecution.tools.push(toolRun)
+      }
+
+      let label = event.message
+
+      if (event.event_type === 'tool_start') {
+        label = 'Started'
+      } else if (event.event_type === 'tool_complete') {
+        label = event.result_count !== undefined
+          ? `Completed · ${event.result_count} results`
+          : event.message || 'Completed'
+
+        toolRun.status = 'Completed'
+      } else if (event.event_type === 'tool_error') {
+        label = event.message || 'Failed'
+        toolRun.status = 'Failed'
+      } else {
+        label = event.message || 'Working...'
+      }
+
+      toolRun.events.push(label)
+      return
+    }
+
+    if (event.event_type === 'agent_complete') {
+      currentExecution.status = 'Completed'
+    }
+
+    if (event.event_type === 'agent_error') {
+      currentExecution.status = 'Failed'
+    }
+
+    if (
+      event.event_type === 'agent_complete' ||
+      event.event_type === 'agent_error'
+    ) {
+      const stack = activeAgents.get(agentName) || []
+      stack.pop()
+
+      if (stack.length === 0) {
+        activeAgents.delete(agentName)
+      }
+    }
+  })
+
+  const renderExecution = (execution) => (
+    <div
+      key={execution.id}
+      className="rounded-lg border border-gray-700 p-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-gray-200">
+          {formatName(execution.agent)}
+        </span>
+
+        <span
+          className={`text-xs ${
+            execution.status === 'Completed'
+              ? 'text-green-400'
+              : execution.status === 'Failed'
+                ? 'text-red-400'
+                : 'text-yellow-400'
+          }`}
+        >
+          {execution.status}
+        </span>
+      </div>
+
+      {execution.task && (
+        <p className="mt-2 text-sm text-gray-400">
+          {execution.task}
+        </p>
+      )}
+
+      {execution.tools.length > 0 && (
+        <div className="mt-3 space-y-2 pl-3">
+          {execution.tools.map((tool) => (
+            <div
+              key={tool.id}
+              className="rounded-md bg-gray-800 p-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm text-gray-300">
+                  {formatName(tool.name)}
+                </span>
+
+                <span
+                  className={`text-xs ${
+                    tool.status === 'Completed'
+                      ? 'text-green-400'
+                      : tool.status === 'Failed'
+                        ? 'text-red-400'
+                        : 'text-yellow-400'
+                  }`}
+                >
+                  {tool.status}
+                </span>
+              </div>
+
+              {tool.events.map((label, index) => (
+                <p
+                  key={index}
+                  className="ml-2 mt-1 text-xs text-gray-500"
+                >
+                  • {label}
+                </p>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {execution.children.length > 0 && (
+        <div className="mt-3 space-y-2 pl-3">
+          {execution.children.map(renderExecution)}
+        </div>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="mb-3 rounded-lg border border-gray-700 p-3">
+      <p className="mb-3 text-sm font-semibold text-gray-300">
+        Agent Execution Trace
+      </p>
+
+      <div className="mb-3 font-medium text-gray-200">
+        Supervisor Agent
+      </div>
+
+      <div className="space-y-2 pl-3">
+        {executions.map(renderExecution)}
+      </div>
+    </div>
+  )
+}
 
 function App() {
   const [message, setMessage] = useState('')
@@ -300,11 +572,12 @@ async function handleSendMessage() {
   }
 
   const assistantMessageId = Date.now() + 1
-
   const assistantMessage = {
     id: assistantMessageId,
     role: 'assistant',
     content: '',
+    activity: [],
+    sources: [],
   }
 
   setChats((previousChats) =>
@@ -338,6 +611,7 @@ async function handleSendMessage() {
       token,
 
       onEvent: (event) => {
+        // 1. Receive conversation thread ID
         if (event.type === 'thread_id') {
           setChats((previousChats) =>
             previousChats.map((item) =>
@@ -348,6 +622,7 @@ async function handleSendMessage() {
           )
         }
 
+        // 2. Receive assistant response tokens
         if (event.type === 'token') {
           const tokenText =
             typeof event.data === 'string'
@@ -372,7 +647,69 @@ async function handleSendMessage() {
             )
           )
         }
+
+        // 3. Receive agent and tool activity events
+        if (event.type === 'progress') {
+          const activity = event.data
+          console.log('ACTIVITY EVENT:', activity)
+
+          if (
+            activity &&
+            typeof activity === 'object' &&
+            activity.event_type
+          ) {
+            setChats((previousChats) =>
+              previousChats.map((item) =>
+                item.id === chatId
+                  ? {
+                      ...item,
+                      messages: item.messages.map((msg) =>
+                        msg.id === assistantMessageId
+                          ? {
+                              ...msg,
+                              activity: [
+                                ...(msg.activity || []),
+                                activity,
+                              ],
+                            }
+                          : msg
+                      ),
+                    }
+                  : item
+              )
+            )
+          }
+        }
+
+        // 4. Receive retrieved sources
+        if (event.type === 'sources') {
+          const sourceEvent = event.data
+
+          if (sourceEvent?.source?.url) {
+            setChats((previousChats) =>
+              previousChats.map((item) =>
+                item.id === chatId
+                  ? {
+                      ...item,
+                      messages: item.messages.map((msg) =>
+                        msg.id === assistantMessageId
+                          ? {
+                              ...msg,
+                              sources: [
+                                ...(msg.sources || []),
+                                sourceEvent,
+                              ],
+                            }
+                          : msg
+                      ),
+                    }
+                  : item
+              )
+            )
+          }
+        }
       },
+
     })
   } catch (error) {
     console.error('Chat request failed:', error)
@@ -505,13 +842,9 @@ if (!user) {
                 )}
               </div>
             ))}
-
-
-
           </div>
         </div>
 
-        
         {/* Sidebar Footer - User Account */}
         <div className="relative border-t border-gray-800 p-3">
           <details className="group">
@@ -610,6 +943,48 @@ if (!user) {
                             : 'bg-gray-800 text-gray-200'
                         }`}
                       >
+                        {msg.role === 'assistant' && msg.activity?.length > 0 && (
+                          <ActivityTimeline activity={msg.activity} />
+                        )}
+                        
+                        {msg.role === 'assistant' && msg.sources?.length > 0 && (
+                          <details className="mb-3 rounded-lg border border-gray-700">
+                            <summary className="flex cursor-pointer list-none items-center justify-between p-3 text-sm font-semibold text-gray-300">
+                              <span>
+                                Retrieved Sources ({msg.sources.length})
+                              </span>
+
+                              <span className="text-xs text-gray-400">
+                                Click to expand
+                              </span>
+                            </summary>
+
+                            <div className="space-y-2 border-t border-gray-700 p-3">
+                              {msg.sources.map((item, index) => {
+                                const source = item.source || {}
+
+                                return (
+                                  <a
+                                    key={`${source.url}-${index}`}
+                                    href={source.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block rounded-md bg-gray-800 p-3 hover:bg-gray-700"
+                                  >
+                                    <p className="text-sm font-medium text-blue-400">
+                                      {source.title || 'Untitled Source'}
+                                    </p>
+
+                                    <p className="mt-1 text-xs text-gray-400">
+                                      {source.source_type || 'Source'}
+                                    </p>
+                                  </a>
+                                )
+                              })}
+                            </div>
+                          </details>
+                        )}
+
                         {msg.content ? (
                           msg.role === 'assistant' ? (
                             <div className="markdown-content">
@@ -634,6 +1009,9 @@ if (!user) {
                           </span>
                         )}
                       </div>
+                      {msg.role === 'assistant' && msg.content && (
+                        <CopyResponse content={msg.content} />
+                      )}
                     </div>
 
                     {msg.role === 'user' && (
