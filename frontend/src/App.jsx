@@ -254,7 +254,7 @@ function ActivityTimeline({ activity = [] }) {
         </span>
 
         <span
-          className={`text-xs ${
+          className={`flex items-center gap-1.5 text-xs ${
             execution.status === 'Completed'
               ? 'text-green-400'
               : execution.status === 'Failed'
@@ -262,6 +262,18 @@ function ActivityTimeline({ activity = [] }) {
                 : 'text-yellow-400'
           }`}
         >
+          {execution.status === 'Completed' && (
+            <span>✓</span>
+          )}
+
+          {execution.status === 'Failed' && (
+            <span>✕</span>
+          )}
+
+          {execution.status === 'Running' && (
+            <span className="inline-block animate-spin">⟳</span>
+          )}
+
           {execution.status}
         </span>
       </div>
@@ -948,14 +960,14 @@ if (!user) {
                         )}
                         
                         {msg.role === 'assistant' && msg.sources?.length > 0 && (
-                          <details className="mb-3 rounded-lg border border-gray-700">
+                          <details className="group mb-3 rounded-lg border border-gray-700">
                             <summary className="flex cursor-pointer list-none items-center justify-between p-3 text-sm font-semibold text-gray-300">
                               <span>
                                 Retrieved Sources ({msg.sources.length})
                               </span>
 
-                              <span className="text-xs text-gray-400">
-                                Click to expand
+                              <span className="text-gray-400 transition-transform duration-200 group-open:rotate-180">
+                                ▼
                               </span>
                             </summary>
 
