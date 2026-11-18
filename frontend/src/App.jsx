@@ -6,6 +6,7 @@ import { streamChat } from './api/chat'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
+import { CheckCircle2, XCircle, LoaderCircle } from 'lucide-react'
 import {
   getConversations,
   getConversationMessages,
@@ -121,6 +122,11 @@ function ActivityTimeline({ activity = [] }) {
 
       if (Array.isArray(parsed) && parsed.length > 0) {
         const lastMessage = parsed[parsed.length - 1]
+
+        if (typeof lastMessage === 'string') {
+          return lastMessage
+        }
+
         return lastMessage.content || task
       }
 
@@ -263,15 +269,15 @@ function ActivityTimeline({ activity = [] }) {
           }`}
         >
           {execution.status === 'Completed' && (
-            <span>✓</span>
+            <CheckCircle2 size={16} />
           )}
 
           {execution.status === 'Failed' && (
-            <span>✕</span>
+            <XCircle size={16} />
           )}
 
           {execution.status === 'Running' && (
-            <span className="inline-block animate-spin">⟳</span>
+            <LoaderCircle size={16} className="animate-spin" />
           )}
 
           {execution.status}
@@ -289,7 +295,7 @@ function ActivityTimeline({ activity = [] }) {
           {execution.tools.map((tool) => (
             <div
               key={tool.id}
-              className="rounded-md bg-gray-800 p-2"
+              className="rounded-lg border border-gray-700 bg-gray-800/60 p-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm text-gray-300">
@@ -323,7 +329,7 @@ function ActivityTimeline({ activity = [] }) {
       )}
 
       {execution.children.length > 0 && (
-        <div className="mt-3 space-y-2 pl-3">
+        <div className="ml-2 mt-3 space-y-3 border-l-2 border-gray-700 pl-4">
           {execution.children.map(renderExecution)}
         </div>
       )}
