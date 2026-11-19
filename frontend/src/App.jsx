@@ -303,7 +303,7 @@ function ActivityTimeline({ activity = [] }) {
                 </span>
 
                 <span
-                  className={`text-xs ${
+                  className={`flex items-center gap-1.5 text-xs ${
                     tool.status === 'Completed'
                       ? 'text-green-400'
                       : tool.status === 'Failed'
@@ -311,17 +311,41 @@ function ActivityTimeline({ activity = [] }) {
                         : 'text-yellow-400'
                   }`}
                 >
+                  {tool.status === 'Completed' && (
+                    <CheckCircle2 size={14} />
+                  )}
+
+                  {tool.status === 'Failed' && (
+                    <XCircle size={14} />
+                  )}
+
+                  {tool.status === 'Running' && (
+                    <LoaderCircle size={14} className="animate-spin" />
+                  )}
+
                   {tool.status}
                 </span>
               </div>
 
               {tool.events.map((label, index) => (
-                <p
+                <div
                   key={index}
-                  className="ml-2 mt-1 text-xs text-gray-500"
+                  className="ml-2 mt-2 flex items-center gap-2"
                 >
-                  • {label}
-                </p>
+                  {tool.status === 'Completed' ? (
+                    <CheckCircle2 size={13} className="text-green-400 shrink-0" />
+                  ) : tool.status === 'Failed' && index === tool.events.length - 1 ? (
+                    <XCircle size={13} className="text-red-400 shrink-0" />
+                  ) : tool.status === 'Running' && index === tool.events.length - 1 ? (
+                    <LoaderCircle size={13} className="text-yellow-400 shrink-0 animate-spin" />
+                  ) : (
+                    <CheckCircle2 size={13} className="text-green-400 shrink-0" />
+                  )}
+
+                  <span className="text-xs text-gray-400">
+                    {label}
+                  </span>
+                </div>
               ))}
             </div>
           ))}
