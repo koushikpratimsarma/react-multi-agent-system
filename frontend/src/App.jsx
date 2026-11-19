@@ -6,12 +6,21 @@ import { streamChat } from './api/chat'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { CheckCircle2, XCircle, LoaderCircle } from 'lucide-react'
 import {
   getConversations,
   getConversationMessages,
   deleteConversation,
 } from './api/conversations'
+import {
+  CheckCircle2,
+  XCircle,
+  LoaderCircle,
+  Bot,
+  Newspaper,
+  Globe,
+  BookOpen,
+  GraduationCap,
+} from 'lucide-react'
 
 function extractText(node) {
   if (typeof node === 'string' || typeof node === 'number') {
@@ -255,7 +264,31 @@ function ActivityTimeline({ activity = [] }) {
       className="rounded-lg border border-gray-700 p-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="font-medium text-gray-200">
+        <span className="flex items-center gap-2 font-medium text-gray-200">
+          {execution.agent === 'supervisor_agent' && (
+            <Bot size={16} className="text-gray-400" />
+          )}
+
+          {execution.agent === 'news_agent' && (
+            <Newspaper size={16} className="text-blue-400" />
+          )}
+
+          {execution.agent === 'web_agent' && (
+            <Globe size={16} className="text-blue-400" />
+          )}
+
+          {execution.agent === 'research_agent' && (
+            <BookOpen size={16} className="text-purple-400" />
+          )}
+
+          {execution.agent === 'arxiv_agent' && (
+            <GraduationCap size={16} className="text-purple-400" />
+          )}
+
+          {execution.agent === 'deep_research_agent' && (
+            <BookOpen size={16} className="text-purple-400" />
+          )}
+
           {formatName(execution.agent)}
         </span>
 
