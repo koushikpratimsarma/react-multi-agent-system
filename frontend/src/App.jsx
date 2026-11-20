@@ -570,6 +570,8 @@ async function handleSelectChat(chatId) {
       role: msg.role,
       content: msg.content,
       agent_name: msg.agent_name,
+      activity: msg.activity || [],
+      sources: msg.sources || [],
     }))
 
     setChats((previousChats) =>

@@ -69,6 +69,7 @@ async def stream_supervisor_agent(
     supervisor_agent,
     messages,
     thread_id,
+    user_id,
 ):
     async for chunk in supervisor_agent.astream(
         {
@@ -76,7 +77,8 @@ async def stream_supervisor_agent(
         },
         config={
             "configurable": {
-                "thread_id": thread_id
+                "thread_id": thread_id,
+                "user_id": user_id,
             }
         },
         stream_mode=["custom", "messages"],

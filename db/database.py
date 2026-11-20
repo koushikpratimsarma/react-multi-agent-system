@@ -2,7 +2,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from config import POSTGRES_URI
-
+from psycopg.types.json import Jsonb
 
 def init_db():
     """Create the application tables if they do not exist yet.
@@ -192,6 +192,8 @@ async def async_save_message(
     role: str,
     content: str,
     agent_name: str = None,
+    activity: list = None,
+    sources: list = None,
 ):
     """Save a message only if the conversation belongs to the user."""
 
@@ -202,8 +204,15 @@ async def async_save_message(
             await cur.execute(
                 """
                 INSERT INTO chat_messages
-                    (thread_id, role, agent_name, content)
-                SELECT %s, %s, %s, %s
+                    (
+                        thread_id,
+                        role,
+                        agent_name,
+                        content,
+                        activity,
+                        sources
+                    )
+                SELECT %s, %s, %s, %s, %s, %s
                 WHERE EXISTS (
                     SELECT 1
                     FROM conversations
@@ -216,6 +225,8 @@ async def async_save_message(
                     role,
                     agent_name,
                     content,
+                    Jsonb(activity or []),
+                    Jsonb(sources or []),
                     thread_id,
                     user_id,
                 ),
@@ -227,6 +238,7 @@ async def async_save_message(
                 )
 
         await conn.commit()
+
 
 async def get_messages(
     thread_id: str,
@@ -243,7 +255,9 @@ async def get_messages(
                 SELECT
                     cm.role,
                     cm.agent_name,
-                    cm.content
+                    cm.content,
+                    cm.activity,
+                    cm.sources
                 FROM chat_messages AS cm
                 INNER JOIN conversations AS c
                     ON cm.thread_id = c.thread_id
@@ -261,6 +275,8 @@ async def get_messages(
                     "role": row["role"],
                     "content": row["content"],
                     "agent_name": row["agent_name"],
+                    "activity": row["activity"] or [],
+                    "sources": row["sources"] or [],
                 }
                 for row in rows
             ]
