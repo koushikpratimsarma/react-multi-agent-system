@@ -110,7 +110,7 @@ function CopyResponse({ content }) {
 }
 
 
-function ActivityTimeline({ activity = [] }) {
+function ActivityTimeline({ activity = [], task = '' }) {
   if (!activity.length) return null
 
   const formatName = (name = '') =>
@@ -399,9 +399,16 @@ function ActivityTimeline({ activity = [] }) {
         Agent Execution Trace
       </p>
 
-      <div className="mb-3 font-medium text-gray-200">
+      <div className="mb-3 flex items-center gap-2 font-medium text-gray-200">
+        <Bot size={18} className="text-gray-400" />
         Supervisor Agent
       </div>
+
+      {task && (
+        <p className="mb-3 ml-6 text-sm text-gray-400">
+          Task: {task}
+        </p>
+      )}
 
       <div className="space-y-2 pl-3">
         {executions.map(renderExecution)}
@@ -653,6 +660,7 @@ async function handleSendMessage() {
     content: '',
     activity: [],
     sources: [],
+    userQuery: trimmedMessage,
   }
 
   setChats((previousChats) =>
@@ -755,28 +763,41 @@ async function handleSendMessage() {
             )
           }
         }
-
         // 4. Receive retrieved sources
         if (event.type === 'sources') {
           const sourceEvent = event.data
+          const newSource = sourceEvent?.source
 
-          if (sourceEvent?.source?.url) {
+          if (newSource?.url) {
             setChats((previousChats) =>
               previousChats.map((item) =>
                 item.id === chatId
                   ? {
                       ...item,
-                      messages: item.messages.map((msg) =>
-                        msg.id === assistantMessageId
-                          ? {
-                              ...msg,
-                              sources: [
-                                ...(msg.sources || []),
-                                sourceEvent,
-                              ],
-                            }
-                          : msg
-                      ),
+                      messages: item.messages.map((msg) => {
+                        if (msg.id !== assistantMessageId) {
+                          return msg
+                        }
+
+                        const existingSources = msg.sources || []
+
+                        const alreadyExists = existingSources.some(
+                          (source) =>
+                            source.source?.url === newSource.url
+                        )
+
+                        if (alreadyExists) {
+                          return msg
+                        }
+
+                        return {
+                          ...msg,
+                          sources: [
+                            ...existingSources,
+                            sourceEvent,
+                          ],
+                        }
+                      }),
                     }
                   : item
               )
@@ -1019,7 +1040,10 @@ if (!user) {
                         }`}
                       >
                         {msg.role === 'assistant' && msg.activity?.length > 0 && (
-                          <ActivityTimeline activity={msg.activity} />
+                          <ActivityTimeline
+                            activity={msg.activity}
+                            task={msg.userQuery}
+                          />
                         )}
                         
                         {msg.role === 'assistant' && msg.sources?.length > 0 && (
