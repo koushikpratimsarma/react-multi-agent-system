@@ -101,31 +101,24 @@ async def arxiv_search(
             # STREAM ONE SOURCE AT A TIME
             source = {
                 "title": title or "Untitled paper",
-
                 "url": paper_url,
-
                 "published_date": (
                     published
                     if published
                     else "Not available"
                 ),
-
                 "author": (
                     ", ".join(authors)
                     if authors
                     else "Not available"
                 ),
+                "source_type": "paper",
+                "index": index,
             }
 
             writer({
                 "event_type": "source",
-
                 "agent": "arxiv_agent",
-
-                "source_type": "paper",
-
-                "index": index,
-
                 "source": source,
             })
 

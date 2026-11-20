@@ -1062,6 +1062,21 @@ if (!user) {
                               {msg.sources.map((item, index) => {
                                 const source = item.source || {}
 
+                                const sourceTypeLabels = {
+                                  web: 'Web',
+                                  paper: 'Research Paper',
+                                  pdf: 'PDF',
+                                  news: 'News',
+                                }
+
+                                let domain = ''
+
+                                try {
+                                  domain = new URL(source.url).hostname.replace(/^www\./, '')
+                                } catch {
+                                  domain = source.url || ''
+                                }
+
                                 return (
                                   <a
                                     key={`${source.url}-${index}`}
@@ -1070,12 +1085,18 @@ if (!user) {
                                     rel="noopener noreferrer"
                                     className="block rounded-md bg-gray-800 p-3 hover:bg-gray-700"
                                   >
-                                    <p className="text-sm font-medium text-blue-400">
-                                      {source.title || 'Untitled Source'}
-                                    </p>
+                                    <div className="flex items-start justify-between gap-3">
+                                      <p className="text-sm font-medium text-blue-400">
+                                        {source.title || 'Untitled Source'}
+                                      </p>
 
-                                    <p className="mt-1 text-xs text-gray-400">
-                                      {source.source_type || 'Source'}
+                                      <span className="shrink-0 rounded-full bg-gray-700 px-2 py-1 text-xs text-gray-300">
+                                        {sourceTypeLabels[source.source_type] || 'Source'}
+                                      </span>
+                                    </div>
+
+                                    <p className="mt-2 text-xs text-gray-400">
+                                      {domain}
                                     </p>
                                   </a>
                                 )
