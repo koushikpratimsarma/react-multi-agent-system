@@ -115,6 +115,18 @@ async def extract_pdf_text(
         full_text = full_text[
             :max_characters
         ]
+        writer({
+            "event_type": "source",
+            "agent": "research_agent",
+            "source": {
+                "title": url.split("/")[-1].split("?")[0],
+                "url": str(response.url),
+                "published_date": None,
+                "author": None,
+                "source_type": "pdf",
+                "index": 0,
+            },
+        })
 
         writer({
             "event_type": "tool_complete",

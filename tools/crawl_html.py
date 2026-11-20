@@ -168,6 +168,19 @@ async def crawl_html_page(
         ]
 
         writer({
+            "event_type": "source",
+            "agent": "research_agent",
+            "source": {
+                "title": page_title,
+                "url": str(response.url),
+                "published_date": None,
+                "author": None,
+                "source_type": "web",
+                "index": 0,
+            },
+        })
+
+        writer({
             "event_type": "tool_complete",
             "agent": "research_agent",
             "tool": "crawl_html_page",
