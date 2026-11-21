@@ -15,32 +15,36 @@ import SourcesPanel from './components/agents/SourcesPanel'
 import MarkdownRenderer from './components/markdown/MarkdownRenderer'
 import WelcomeScreen from './components/chat/WelcomeScreen'
 import MessageInput from './components/chat/MessageInput'
+import ChatMessage from './components/chat/ChatMessage'
+import Sidebar from './components/layout/Sidebar'
+import ChatHeader from './components/layout/ChatHeader'
+import useAuth from './hooks/useAuth'
+import useConversations from './hooks/useConversations'
 
 function App() {
   const [message, setMessage] = useState('')
   const messagesEndRef = useRef(null)
   const [isTyping, setIsTyping] = useState(false)
-  const [chats, setChats] = useState([
-  {
-    id: 1,
-    title: 'New Conversation',
-    messages: [],
-  },
-])
-
-  const [currentChatId, setCurrentChatId] = useState(
-    () => chats[0]?.id ?? 1
-  )
-
-  const currentChat = chats.find(
-    (chat) => chat.id === currentChatId
-  )
-
-  const messages = currentChat?.messages ?? []
-
-  const [user, setUser] = useState(null)
-  const [authLoading, setAuthLoading] = useState(true)
   const [openMenuChatId, setOpenMenuChatId] = useState(null)
+
+  const {
+    user,
+    setUser,
+    authLoading,
+    handleLogout,
+  } = useAuth()
+
+  const {
+  chats,
+    setChats,
+    currentChatId,
+    setCurrentChatId,
+    currentChat,
+    messages,
+    handleNewChat,
+    handleSelectChat,
+    handleDeleteChat,
+  } = useConversations(user, setMessage)
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({
@@ -49,65 +53,7 @@ function App() {
   }, [messages])
 
 
-useEffect(() => {
-  if (!user) return
 
-  async function loadChats() {
-    try {
-      const conversations = await getConversations()
-
-      const loadedChats = conversations.map((chat) => ({
-        id: chat.thread_id,
-        thread_id: chat.thread_id,
-        title: chat.title,
-        messages: [],
-      }))
-
-      if (loadedChats.length > 0) {
-        setChats(loadedChats)
-        setCurrentChatId(loadedChats[0].id)
-      } else {
-        const newChat = {
-          id: `new-${Date.now()}`,
-          title: 'New Conversation',
-          messages: [],
-        }
-
-        setChats([newChat])
-        setCurrentChatId(newChat.id)
-      }
-    } catch (error) {
-      console.error('Failed to load conversations:', error)
-    }
-  }
-
-  loadChats()
-}, [user])
-
-
-  useEffect(() => {
-    async function checkAuth() {
-      const token = localStorage.getItem('access_token')
-
-      if (!token) {
-        setAuthLoading(false)
-        return
-      }
-
-      try {
-        const currentUser = await getCurrentUser(token)
-        setUser(currentUser)
-      } catch (error) {
-        localStorage.removeItem('access_token')
-        setUser(null)
-      } finally {
-        setAuthLoading(false)
-      }
-    }
-
-    checkAuth()
-  }, [])
-  
   useEffect(() => {
     if (!user?.username) return
 
@@ -131,107 +77,6 @@ useEffect(() => {
       console.error('Failed to load user chats:', error)
     }
   }, [user])
-
-function handleNewChat() {
-  const newChat = {
-    id: Date.now(),
-    title: 'New Conversation',
-    messages: [],
-  }
-
-  setChats((previousChats) => [
-    newChat,
-    ...previousChats,
-  ])
-
-  setCurrentChatId(newChat.id)
-  setMessage('')
-}
-
-
-async function handleSelectChat(chatId) {
-  setCurrentChatId(chatId)
-  setMessage('')
-
-  const selectedChat = chats.find(
-    (chat) => chat.id === chatId
-  )
-
-  if (!selectedChat?.thread_id) return
-
-  try {
-    const data = await getConversationMessages(
-      selectedChat.thread_id
-    )
-
-    const loadedMessages = data.messages.map((msg, index) => ({
-      id: `${selectedChat.thread_id}-${index}`,
-      role: msg.role,
-      content: msg.content,
-      agent_name: msg.agent_name,
-      activity: msg.activity || [],
-      sources: msg.sources || [],
-    }))
-
-    setChats((previousChats) =>
-      previousChats.map((chat) =>
-        chat.id === chatId
-          ? { ...chat, messages: loadedMessages }
-          : chat
-      )
-    )
-  } catch (error) {
-    console.error('Failed to load conversation messages:', error)
-  }
-}
-
-
-async function handleDeleteChat(chatId) {
-  const chatToDelete = chats.find(
-    (chat) => chat.id === chatId
-  )
-
-  if (!chatToDelete) return
-  const confirmed = window.confirm(
-    `Are you sure you want to delete "${chatToDelete.title}"?`
-  )
-
-  if (!confirmed) return
-
-  try {
-    // Delete from PostgreSQL if this chat has a backend thread ID
-    if (chatToDelete.thread_id) {
-      await deleteConversation(chatToDelete.thread_id)
-    }
-
-    // Update React state only after successful deletion
-    const remainingChats = chats.filter(
-      (chat) => chat.id !== chatId
-    )
-
-    if (remainingChats.length === 0) {
-      const newChat = {
-        id: Date.now(),
-        title: 'New Conversation',
-        messages: [],
-      }
-
-      setChats([newChat])
-      setCurrentChatId(newChat.id)
-    } else {
-      setChats(remainingChats)
-
-      if (currentChatId === chatId) {
-        setCurrentChatId(remainingChats[0].id)
-      }
-    }
-
-    setMessage('')
-  } catch (error) {
-    console.error('Failed to delete conversation:', error)
-    alert('Failed to delete conversation. Please try again.')
-  }
-}
 
 
 async function handleSendMessage() {
@@ -435,11 +280,6 @@ async function handleSendMessage() {
 }
 
 
-function handleLogout() {
-  localStorage.removeItem('access_token')
-  setUser(null)
-}
-
 if (authLoading) {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#0b0f19] text-white">
@@ -454,133 +294,22 @@ if (!user) {
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
       {/* Sidebar */}
-      <aside className="flex w-64 flex-col border-r border-gray-800 bg-gray-900">
-        {/* App Header */}
-        <div className="flex items-center gap-3 border-b border-gray-800 p-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 font-bold">
-            AI
-          </div>
-          <h1 className="text-lg font-semibold">
-            Research Assistant
-          </h1>
-        </div>
-
-        {/* New Chat Button */}
-        <div className="p-4">
-          <button
-            onClick={handleNewChat}
-            className="w-full rounded-lg border border-gray-700 px-4 py-3 text-left text-sm transition hover:bg-gray-800"
-          >
-            + New Chat
-          </button>
-        </div>
-
-        {/* Conversation History */}
-        <div className="flex-1 overflow-y-auto px-4">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-500">
-            Recent Conversations
-          </p>
-
-          <div className="space-y-2">
-            {chats.map((chat) => (
-              <div
-                key={chat.id}
-                className={`group relative flex items-center gap-1 rounded-lg ${
-                  chat.id === currentChatId
-                    ? 'bg-gray-800'
-                    : 'hover:bg-gray-800'
-                }`}
-              >
-                <button
-                  onClick={() => handleSelectChat(chat.id)}
-                  className={`min-w-0 flex-1 truncate px-3 py-2 text-left text-sm ${
-                    chat.id === currentChatId
-                      ? 'text-white'
-                      : 'text-gray-400 hover:text-white'
-                  }`}
-                >
-                  {chat.title}
-                </button>
-
-                {/* Three-dot menu button */}
-                <button
-                  onClick={() =>
-                    setOpenMenuChatId(
-                      openMenuChatId === chat.id ? null : chat.id
-                    )
-                  }
-                  className="mr-2 rounded px-2 py-1 text-gray-400 opacity-0 transition hover:bg-gray-700 hover:text-white group-hover:opacity-100 focus:opacity-100"
-                  title="Conversation options"
-                >
-                  ⋯
-                </button>
-
-                {/* Dropdown menu */}
-                {openMenuChatId === chat.id && (
-                  <div className="absolute right-2 top-full z-20 mt-1 w-36 rounded-lg border border-gray-700 bg-gray-800 p-1 shadow-xl">
-                    <button
-                      onClick={() => {
-                        setOpenMenuChatId(null)
-                        handleDeleteChat(chat.id)
-                      }}
-                      className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-red-400 transition hover:bg-red-600 hover:text-white"
-                    >
-                      <span>🗑</span>
-                      Delete
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Sidebar Footer - User Account */}
-        <div className="relative border-t border-gray-800 p-3">
-          <details className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg p-2 transition hover:bg-gray-800">
-              {/* User Avatar */}
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-semibold text-white">
-                {user?.username?.charAt(0).toUpperCase() || 'U'}
-              </div>
-
-              {/* Username */}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-white">
-                  {user?.username || 'User'}
-                </p>
-                <p className="text-xs text-gray-500">
-                  Account
-                </p>
-              </div>
-
-              <span className="text-gray-400 transition group-open:rotate-180">
-                ▼
-              </span>
-            </summary>
-
-            {/* Account Dropdown */}
-            <div className="absolute bottom-full left-3 right-3 mb-2 rounded-xl border border-gray-700 bg-gray-800 p-2 shadow-xl">
-              <button
-                onClick={handleLogout}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-gray-300 transition hover:bg-red-600 hover:text-white"
-              >
-                <span>↪</span>
-                Logout
-              </button>
-            </div>
-          </details>
-        </div>
-      </aside>
+      <Sidebar
+        handleNewChat={handleNewChat}
+        chats={chats}
+        currentChatId={currentChatId}
+        handleSelectChat={handleSelectChat}
+        openMenuChatId={openMenuChatId}
+        setOpenMenuChatId={setOpenMenuChatId}
+        handleDeleteChat={handleDeleteChat}
+        user={user}
+        handleLogout={handleLogout}
+      />
 
       {/* Main Chat Area */}
       <main className="flex flex-1 flex-col">
         {/* Top Header */}
-        <header className="flex h-16 items-center border-b border-gray-800 px-6">
-          <h2 className="text-sm font-medium text-gray-300">
-            {currentChat?.title || 'New Conversation'}
-          </h2>
-        </header>
+        <ChatHeader title={currentChat?.title} />
 
         {/* Welcome & Chat Section */}
         <section className="flex flex-1 flex-col overflow-hidden">
@@ -591,70 +320,7 @@ if (!user) {
             ) : (
               <div className="mx-auto max-w-3xl space-y-6">
                 {currentChat?.messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex gap-3 ${
-                      msg.role === 'user'
-                        ? 'justify-end'
-                        : 'justify-start'
-                    }`}
-                  >
-                    {/* Assistant Avatar */}
-                    {msg.role === 'assistant' && (
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold">
-                        AI
-                      </div>
-                    )}
-
-                    {/* Message Content */}
-                    <div className="max-w-[80%]">
-                      <div
-                        className={`rounded-2xl px-5 py-3 text-sm leading-6 ${
-                          msg.role === 'user'
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-gray-800 text-gray-200'
-                        }`}
-                      >
-                        {/* Agent Activity */}
-                        {msg.role === 'assistant' && msg.activity?.length > 0 && (
-                          <ActivityTimeline
-                            activity={msg.activity}
-                            task={msg.userQuery}
-                          />
-                        )}
-
-                        {/* Retrieved Sources */}
-                        {msg.role === 'assistant' && (
-                          <SourcesPanel sources={msg.sources} />
-                        )}
-
-                        {/* Message Text */}
-                        {msg.content ? (
-                          msg.role === 'assistant' ? (
-                            <MarkdownRenderer content={msg.content} />
-                          ) : (
-                            msg.content
-                          )
-                        ) : (
-                          <span className="animate-pulse text-gray-400">
-                            Thinking...
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Copy Assistant Response */}
-                      {msg.role === 'assistant' && msg.content && (
-                        <CopyResponse content={msg.content} />
-                      )}
-                    </div>
-
-                    {/* User Avatar */}
-                    {msg.role === 'user' && (
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-700 text-xs font-bold">
-                        U
-                      </div>
-                    )}
-                  </div>
+                  <ChatMessage key={msg.id} msg={msg} />
                 ))}
 
                 <div ref={messagesEndRef} />
