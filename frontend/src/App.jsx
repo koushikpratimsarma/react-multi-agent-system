@@ -21,93 +21,8 @@ import {
   BookOpen,
   GraduationCap,
 } from 'lucide-react'
-
-function extractText(node) {
-  if (typeof node === 'string' || typeof node === 'number') {
-    return String(node)
-  }
-
-  if (Array.isArray(node)) {
-    return node.map(extractText).join('')
-  }
-
-  if (node?.props?.children) {
-    return extractText(node.props.children)
-  }
-
-  return ''
-}
-
-
-function CodeBlock({ children }) {
-  const [copied, setCopied] = useState(false)
-
-  const codeText = extractText(children.props.children).trimEnd()
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(codeText)
-      setCopied(true)
-
-      setTimeout(() => {
-        setCopied(false)
-      }, 2000)
-    } catch (error) {
-      console.error('Failed to copy code:', error)
-    }
-  }
-
-  return (
-    <div className="relative group">
-      <button
-        onClick={handleCopy}
-        className="absolute right-3 top-3 z-10 rounded-md border border-gray-600 bg-gray-800 px-3 py-1 text-xs text-gray-300 opacity-0 transition hover:bg-gray-700 group-hover:opacity-100"
-      >
-        {copied ? 'Copied!' : 'Copy'}
-      </button>
-
-      <pre>{children}</pre>
-    </div>
-  )
-}
-
-
-function CopyResponse({ content }) {
-  const [copied, setCopied] = useState(false)
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(content)
-      setCopied(true)
-
-      setTimeout(() => {
-        setCopied(false)
-      }, 2000)
-    } catch (error) {
-      console.error('Failed to copy response:', error)
-    }
-  }
-
-  return (
-    <button
-      onClick={handleCopy}
-      className="mt-2 flex items-center gap-2 rounded-md px-2 py-1 text-xs text-gray-500 transition hover:bg-gray-800 hover:text-white"
-      title="Copy response"
-    >
-      {copied ? (
-        <>
-          <span>✓</span>
-          Copied!
-        </>
-      ) : (
-        <>
-          <span>▢</span>
-          Copy
-        </>
-      )}
-    </button>
-  )
-}
+import CodeBlock from './components/markdown/CodeBlock'
+import CopyResponse from './components/chat/CopyResponse'
 
 
 function ActivityTimeline({ activity = [], task = '' }) {
@@ -1060,7 +975,7 @@ if (!user) {
                               </span>
                             </summary>
 
-                            <div className="space-y-2 border-t border-gray-700 p-3">
+                            <div className="max-h-64 space-y-2 overflow-y-auto border-t border-gray-700 p-3">
                               {msg.sources.map((item, index) => {
                                 const source = item.source || {}
 
@@ -1116,6 +1031,87 @@ if (!user) {
                                 components={{
                                   pre({ children }) {
                                     return <CodeBlock>{children}</CodeBlock>
+                                  },
+
+                                  h1({ children }) {
+                                    return (
+                                      <h1 className="text-xl font-bold mt-6 mb-3 text-gray-100">
+                                        {children}
+                                      </h1>
+                                    )
+                                  },
+
+                                  h2({ children }) {
+                                    return (
+                                      <h2 className="text-lg font-semibold mt-5 mb-2 text-gray-100">
+                                        {children}
+                                      </h2>
+                                    )
+                                  },
+
+                                  h3({ children }) {
+                                    return (
+                                      <h3 className="text-base font-semibold mt-4 mb-2 text-gray-100">
+                                        {children}
+                                      </h3>
+                                    )
+                                  },
+
+                                  p({ children }) {
+                                    return (
+                                      <p className="mb-3 leading-7 text-gray-200">
+                                        {children}
+                                      </p>
+                                    )
+                                  },
+
+                                  ul({ children }) {
+                                    return (
+                                      <ul className="list-disc pl-6 mb-4 space-y-2 text-gray-200">
+                                        {children}
+                                      </ul>
+                                    )
+                                  },
+
+                                  ol({ children }) {
+                                    return (
+                                      <ol className="list-decimal pl-6 mb-4 space-y-2 text-gray-200">
+                                        {children}
+                                      </ol>
+                                    )
+                                  },
+
+                                  li({ children }) {
+                                    return (
+                                      <li className="pl-1 leading-7">
+                                        {children}
+                                      </li>
+                                    )
+                                  },
+
+                                  a({ href, children }) {
+                                    return (
+                                      <a
+                                        href={href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-blue-400 hover:text-blue-300 underline underline-offset-2"
+                                      >
+                                        {children}
+                                      </a>
+                                    )
+                                  },
+
+                                  strong({ children }) {
+                                    return (
+                                      <strong className="font-semibold text-white">
+                                        {children}
+                                      </strong>
+                                    )
+                                  },
+
+                                  hr() {
+                                    return <hr className="my-5 border-gray-700" />
                                   },
                                 }}
                               >
