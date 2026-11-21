@@ -3,9 +3,6 @@ import { useState, useEffect, useRef } from 'react'
 import Auth from './components/Auth'
 import { getCurrentUser } from './api/auth'
 import { streamChat } from './api/chat'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import rehypeHighlight from 'rehype-highlight'
 import {
   getConversations,
   getConversationMessages,
@@ -14,8 +11,9 @@ import {
 import CodeBlock from './components/markdown/CodeBlock'
 import CopyResponse from './components/chat/CopyResponse'
 import ActivityTimeline from './components/agents/ActivityTimeline'
-
-
+import SourcesPanel from './components/agents/SourcesPanel'
+import MarkdownRenderer from './components/markdown/MarkdownRenderer'
+import WelcomeScreen from './components/chat/WelcomeScreen'
 
 function App() {
   const [message, setMessage] = useState('')
@@ -454,10 +452,8 @@ if (!user) {
 }
   return (
     <div className="flex h-screen overflow-hidden bg-gray-950 text-gray-100">
-
       {/* Sidebar */}
       <aside className="flex w-64 flex-col border-r border-gray-800 bg-gray-900">
-
         {/* App Header */}
         <div className="flex items-center gap-3 border-b border-gray-800 p-4">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 font-bold">
@@ -470,9 +466,9 @@ if (!user) {
 
         {/* New Chat Button */}
         <div className="p-4">
-          <button 
+          <button
             onClick={handleNewChat}
-          className="w-full rounded-lg border border-gray-700 px-4 py-3 text-left text-sm transition hover:bg-gray-800"
+            className="w-full rounded-lg border border-gray-700 px-4 py-3 text-left text-sm transition hover:bg-gray-800"
           >
             + New Chat
           </button>
@@ -485,9 +481,6 @@ if (!user) {
           </p>
 
           <div className="space-y-2">
-
-            
-            
             {chats.map((chat) => (
               <div
                 key={chat.id}
@@ -524,7 +517,6 @@ if (!user) {
                 {/* Dropdown menu */}
                 {openMenuChatId === chat.id && (
                   <div className="absolute right-2 top-full z-20 mt-1 w-36 rounded-lg border border-gray-700 bg-gray-800 p-1 shadow-xl">
-
                     <button
                       onClick={() => {
                         setOpenMenuChatId(null)
@@ -535,7 +527,6 @@ if (!user) {
                       <span>🗑</span>
                       Delete
                     </button>
-
                   </div>
                 )}
               </div>
@@ -547,7 +538,6 @@ if (!user) {
         <div className="relative border-t border-gray-800 p-3">
           <details className="group">
             <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg p-2 transition hover:bg-gray-800">
-
               {/* User Avatar */}
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600 text-sm font-semibold text-white">
                 {user?.username?.charAt(0).toUpperCase() || 'U'}
@@ -570,7 +560,6 @@ if (!user) {
 
             {/* Account Dropdown */}
             <div className="absolute bottom-full left-3 right-3 mb-2 rounded-xl border border-gray-700 bg-gray-800 p-2 shadow-xl">
-
               <button
                 onClick={handleLogout}
                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-gray-300 transition hover:bg-red-600 hover:text-white"
@@ -578,17 +567,13 @@ if (!user) {
                 <span>↪</span>
                 Logout
               </button>
-
             </div>
           </details>
         </div>
-
-
       </aside>
 
       {/* Main Chat Area */}
       <main className="flex flex-1 flex-col">
-
         {/* Top Header */}
         <header className="flex h-16 items-center border-b border-gray-800 px-6">
           <h2 className="text-sm font-medium text-gray-300">
@@ -596,27 +581,14 @@ if (!user) {
           </h2>
         </header>
 
-        {/* Welcome Section */}
-        
+        {/* Welcome & Chat Section */}
         <section className="flex flex-1 flex-col overflow-hidden">
-
           {/* Messages Area */}
           <div className="flex-1 overflow-y-auto px-6 py-8">
-
             {messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center">
-                <h2 className="mb-3 text-3xl font-semibold">
-                  What would you like to research?
-                </h2>
-
-                <p className="text-gray-400">
-                  Ask questions and let AI agents research the web,
-                  news, and academic papers.
-                </p>
-              </div>
+              <WelcomeScreen />
             ) : (
               <div className="mx-auto max-w-3xl space-y-6">
-                
                 {currentChat?.messages.map((msg) => (
                   <div
                     key={msg.id}
@@ -626,14 +598,15 @@ if (!user) {
                         : 'justify-start'
                     }`}
                   >
+                    {/* Assistant Avatar */}
                     {msg.role === 'assistant' && (
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold">
                         AI
                       </div>
                     )}
 
+                    {/* Message Content */}
                     <div className="max-w-[80%]">
-
                       <div
                         className={`rounded-2xl px-5 py-3 text-sm leading-6 ${
                           msg.role === 'user'
@@ -641,182 +614,40 @@ if (!user) {
                             : 'bg-gray-800 text-gray-200'
                         }`}
                       >
+                        {/* Agent Activity */}
                         {msg.role === 'assistant' && msg.activity?.length > 0 && (
                           <ActivityTimeline
                             activity={msg.activity}
                             task={msg.userQuery}
                           />
                         )}
-                        
-                        {msg.role === 'assistant' && msg.sources?.length > 0 && (
-                          <details className="group mb-3 rounded-lg border border-gray-700">
-                            <summary className="flex cursor-pointer list-none items-center justify-between p-3 text-sm font-semibold text-gray-300">
-                              <span>
-                                Retrieved Sources ({msg.sources.length})
-                              </span>
 
-                              <span className="text-gray-400 transition-transform duration-200 group-open:rotate-180">
-                                ▼
-                              </span>
-                            </summary>
-
-                            <div className="max-h-64 space-y-2 overflow-y-auto border-t border-gray-700 p-3">
-                              {msg.sources.map((item, index) => {
-                                const source = item.source || {}
-
-                                const sourceTypeLabels = {
-                                  web: 'Web',
-                                  paper: 'Research Paper',
-                                  pdf: 'PDF',
-                                  news: 'News',
-                                }
-
-                                let domain = ''
-
-                                try {
-                                  domain = new URL(source.url).hostname.replace(/^www\./, '')
-                                } catch {
-                                  domain = source.url || ''
-                                }
-
-                                return (
-                                  <a
-                                    key={`${source.url}-${index}`}
-                                    href={source.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="block rounded-md bg-gray-800 p-3 hover:bg-gray-700"
-                                  >
-                                    <div className="flex items-start justify-between gap-3">
-                                      <p className="text-sm font-medium text-blue-400">
-                                        {source.title || 'Untitled Source'}
-                                      </p>
-
-                                      <span className="shrink-0 rounded-full bg-gray-700 px-2 py-1 text-xs text-gray-300">
-                                        {sourceTypeLabels[source.source_type] || 'Source'}
-                                      </span>
-                                    </div>
-
-                                    <p className="mt-2 text-xs text-gray-400">
-                                      {domain}
-                                    </p>
-                                  </a>
-                                )
-                              })}
-                            </div>
-                          </details>
+                        {/* Retrieved Sources */}
+                        {msg.role === 'assistant' && (
+                          <SourcesPanel sources={msg.sources} />
                         )}
 
+                        {/* Message Text */}
                         {msg.content ? (
                           msg.role === 'assistant' ? (
-                            <div className="markdown-content">
-                              <ReactMarkdown
-                                remarkPlugins={[remarkGfm]}
-                                rehypePlugins={[rehypeHighlight]}
-                                components={{
-                                  pre({ children }) {
-                                    return <CodeBlock>{children}</CodeBlock>
-                                  },
-
-                                  h1({ children }) {
-                                    return (
-                                      <h1 className="text-xl font-bold mt-6 mb-3 text-gray-100">
-                                        {children}
-                                      </h1>
-                                    )
-                                  },
-
-                                  h2({ children }) {
-                                    return (
-                                      <h2 className="text-lg font-semibold mt-5 mb-2 text-gray-100">
-                                        {children}
-                                      </h2>
-                                    )
-                                  },
-
-                                  h3({ children }) {
-                                    return (
-                                      <h3 className="text-base font-semibold mt-4 mb-2 text-gray-100">
-                                        {children}
-                                      </h3>
-                                    )
-                                  },
-
-                                  p({ children }) {
-                                    return (
-                                      <p className="mb-3 leading-7 text-gray-200">
-                                        {children}
-                                      </p>
-                                    )
-                                  },
-
-                                  ul({ children }) {
-                                    return (
-                                      <ul className="list-disc pl-6 mb-4 space-y-2 text-gray-200">
-                                        {children}
-                                      </ul>
-                                    )
-                                  },
-
-                                  ol({ children }) {
-                                    return (
-                                      <ol className="list-decimal pl-6 mb-4 space-y-2 text-gray-200">
-                                        {children}
-                                      </ol>
-                                    )
-                                  },
-
-                                  li({ children }) {
-                                    return (
-                                      <li className="pl-1 leading-7">
-                                        {children}
-                                      </li>
-                                    )
-                                  },
-
-                                  a({ href, children }) {
-                                    return (
-                                      <a
-                                        href={href}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-blue-400 hover:text-blue-300 underline underline-offset-2"
-                                      >
-                                        {children}
-                                      </a>
-                                    )
-                                  },
-
-                                  strong({ children }) {
-                                    return (
-                                      <strong className="font-semibold text-white">
-                                        {children}
-                                      </strong>
-                                    )
-                                  },
-
-                                  hr() {
-                                    return <hr className="my-5 border-gray-700" />
-                                  },
-                                }}
-                              >
-                                {msg.content}
-                              </ReactMarkdown>
-                            </div>
+                            <MarkdownRenderer content={msg.content} />
                           ) : (
                             msg.content
                           )
                         ) : (
-                          <span className="text-gray-400 animate-pulse">
+                          <span className="animate-pulse text-gray-400">
                             Thinking...
                           </span>
                         )}
                       </div>
+
+                      {/* Copy Assistant Response */}
                       {msg.role === 'assistant' && msg.content && (
                         <CopyResponse content={msg.content} />
                       )}
                     </div>
 
+                    {/* User Avatar */}
                     {msg.role === 'user' && (
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-700 text-xs font-bold">
                         U
@@ -825,20 +656,15 @@ if (!user) {
                   </div>
                 ))}
 
-
                 <div ref={messagesEndRef} />
-
               </div>
             )}
-
           </div>
 
           {/* Message Input */}
           <div className="px-6 pb-6">
             <div className="mx-auto w-full max-w-3xl">
-
               <div className="flex items-center gap-3 rounded-2xl border border-gray-700 bg-gray-900 p-3 shadow-lg">
-
                 <input
                   type="text"
                   value={message}
@@ -858,22 +684,16 @@ if (!user) {
                 >
                   Send
                 </button>
-
               </div>
 
               <p className="mt-3 text-center text-xs text-gray-500">
                 AI-generated responses may contain mistakes.
               </p>
-
             </div>
           </div>
-
         </section>
-
-
       </main>
     </div>
   )
 }
-
 export default App
