@@ -1,23 +1,14 @@
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
+import { apiRequest, getApiUrl } from './client'
 
 // Register a new user
 export async function registerUser(username, password) {
-  const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
+  return apiRequest('/api/auth/register', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ username, password }),
   })
-
-  const data = await response.json()
-
-  if (!response.ok) {
-    throw new Error(data.detail || 'Registration failed')
-  }
-
-  return data
 }
 
 // Login an existing user
@@ -26,7 +17,7 @@ export async function loginUser(username, password) {
   formData.append('username', username)
   formData.append('password', password)
 
-  const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+  const response = await fetch(getApiUrl('/api/auth/login'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -34,13 +25,23 @@ export async function loginUser(username, password) {
     body: formData,
   })
 
-  const data = await response.json()
-
   if (!response.ok) {
-    throw new Error(data.detail || 'Login failed')
+    const errorText = await response.text()
+
+    let message = 'Login failed'
+
+    try {
+      const errorData = JSON.parse(errorText)
+      message = errorData.detail || message
+    } catch {
+      message = errorText || message
+    }
+
+    throw new Error(message)
   }
 
-  // Store JWT for authenticated API requests
+  const data = await response.json()
+
   localStorage.setItem('access_token', data.access_token)
 
   return data
@@ -48,15 +49,9 @@ export async function loginUser(username, password) {
 
 // Get current logged-in user
 export async function getCurrentUser(token) {
-  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
+  return apiRequest('/api/auth/me', {
     headers: {
       Authorization: `Bearer ${token}`,
     },
   })
-
-  if (!response.ok) {
-    throw new Error('Authentication expired or invalid')
-  }
-
-  return response.json()
 }
