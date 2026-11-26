@@ -1,5 +1,10 @@
-
-function MessageInput({ message, setMessage, handleSendMessage }) {
+function MessageInput({
+  message,
+  setMessage,
+  handleSendMessage,
+  handleStopGeneration,
+  isTyping,
+}) {
   return (
     <div className="px-6 pb-6">
       <div className="mx-auto w-full max-w-3xl">
@@ -9,20 +14,31 @@ function MessageInput({ message, setMessage, handleSendMessage }) {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              if (e.key === 'Enter' && !isTyping) {
                 handleSendMessage()
               }
             }}
             placeholder="Ask anything..."
-            className="flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-500"
+            disabled={isTyping}
+            className="flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-500 disabled:opacity-50"
           />
 
-          <button
-            onClick={handleSendMessage}
-            className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium transition hover:bg-blue-500"
-          >
-            Send
-          </button>
+          {isTyping ? (
+            <button
+              onClick={handleStopGeneration}
+              className="rounded-xl bg-red-600 px-5 py-2 text-sm font-medium text-white transition hover:bg-red-500"
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              onClick={handleSendMessage}
+              disabled={!message.trim()}
+              className="rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Send
+            </button>
+          )}
         </div>
 
         <p className="mt-3 text-center text-xs text-gray-500">

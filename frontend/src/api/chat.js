@@ -12,6 +12,7 @@ export async function streamChat({
   threadId = null,
   token,
   onEvent,
+  signal,
 }) {
   if (!token) {
     throw new Error('Authentication token is missing. Please log in.')
@@ -26,6 +27,7 @@ export async function streamChat({
       message,
       thread_id: threadId,
     }),
+    signal,
   })
 
   if (!response.ok) {
@@ -86,6 +88,10 @@ export async function streamChat({
       processEvent(buffer)
     }
   } finally {
+    if (signal?.aborted) {
+      await reader.cancel().catch(() => {})
+    }
+
     reader.releaseLock()
   }
 }

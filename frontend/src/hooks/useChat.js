@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { streamChat } from '../api/chat'
 
 function useChat({
@@ -11,6 +11,11 @@ function useChat({
   handleLogout,
 }) {
   const [isTyping, setIsTyping] = useState(false)
+  const abortControllerRef = useRef(null)
+
+  function handleStopGeneration() {
+    abortControllerRef.current?.abort()
+  }
 
   async function handleSendMessage() {
     const trimmedMessage = message.trim()
@@ -64,6 +69,8 @@ function useChat({
 
     setMessage('')
     setIsTyping(true)
+    const controller = new AbortController()
+    abortControllerRef.current = controller
 
     try {
       const chat = chats.find((item) => item.id === chatId)
@@ -72,6 +79,7 @@ function useChat({
         message: trimmedMessage,
         threadId: chat?.thread_id ?? null,
         token,
+        signal: controller.signal,
 
         onEvent: (event) => {
           // 1. Receive conversation thread ID
@@ -189,27 +197,33 @@ function useChat({
         },
       })
     } catch (error) {
-      console.error('Chat request failed:', error)
+    if (error.name === 'AbortError') {
+        console.log('Generation stopped by user.')
+        return
+    }
 
-      setChats((previousChats) =>
+    console.error('Chat request failed:', error)
+
+    setChats((previousChats) =>
         previousChats.map((item) =>
-          item.id === chatId
+        item.id === chatId
             ? {
                 ...item,
                 messages: item.messages.map((msg) =>
-                  msg.id === assistantMessageId
+                msg.id === assistantMessageId
                     ? {
                         ...msg,
                         content:
-                          'Sorry, something went wrong. Please try again.',
-                      }
+                        'Sorry, something went wrong. Please try again.',
+                    }
                     : msg
                 ),
-              }
+            }
             : item
         )
-      )
+    )
     } finally {
+      abortControllerRef.current = null
       setIsTyping(false)
     }
   }
@@ -217,6 +231,7 @@ function useChat({
   return {
     isTyping,
     handleSendMessage,
+    handleStopGeneration,
   }
 }
 

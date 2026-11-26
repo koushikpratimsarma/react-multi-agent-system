@@ -48,6 +48,7 @@ function App() {
   const {
     isTyping,
     handleSendMessage,
+    handleStopGeneration,
   } = useChat({
     message,
     setMessage,
@@ -142,6 +143,8 @@ if (!user) {
             message={message}
             setMessage={setMessage}
             handleSendMessage={handleSendMessage}
+            handleStopGeneration={handleStopGeneration}
+            isTyping={isTyping}
           />
         </section>
       </main>
