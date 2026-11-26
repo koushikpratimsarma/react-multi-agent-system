@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react'
 import { getCurrentUser } from '../api/auth'
 
@@ -7,6 +6,13 @@ function useAuth() {
   const [authLoading, setAuthLoading] = useState(true)
 
   useEffect(() => {
+    function handleUnauthorized() {
+      setUser(null)
+      setAuthLoading(false)
+    }
+
+    window.addEventListener('auth:unauthorized', handleUnauthorized)
+
     async function checkAuth() {
       const token = localStorage.getItem('access_token')
 
@@ -27,6 +33,13 @@ function useAuth() {
     }
 
     checkAuth()
+
+    return () => {
+      window.removeEventListener(
+        'auth:unauthorized',
+        handleUnauthorized
+      )
+    }
   }, [])
 
   function handleLogout() {

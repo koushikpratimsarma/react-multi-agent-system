@@ -49,3 +49,11 @@ export async function apiRequest(path, options = {}) {
 
   return response.json()
 }
+// Handle expired or invalid authentication sessions
+export function handleUnauthorized() {
+  localStorage.removeItem('access_token')
+
+  window.dispatchEvent(
+    new Event('auth:unauthorized')
+  )
+}

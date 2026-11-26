@@ -1,4 +1,8 @@
-import { getApiUrl, getAuthHeaders } from './client'
+import {
+  getApiUrl,
+  getAuthHeaders,
+  handleUnauthorized,
+} from './client'
 
 /**
  * Sends a message to FastAPI and reads the SSE response.
@@ -26,6 +30,10 @@ export async function streamChat({
 
   if (!response.ok) {
     const errorText = await response.text()
+
+    if (response.status === 401) {
+      handleUnauthorized()
+    }
 
     throw new Error(
       `Chat request failed (${response.status}): ${errorText}`
