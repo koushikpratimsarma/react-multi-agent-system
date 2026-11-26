@@ -99,7 +99,7 @@ function useChat({
               typeof event.data === 'string'
                 ? event.data
                 : event.data?.content ?? ''
-
+          
             setChats((previousChats) =>
               previousChats.map((item) =>
                 item.id === chatId

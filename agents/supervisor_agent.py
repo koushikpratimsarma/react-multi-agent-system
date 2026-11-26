@@ -7,6 +7,7 @@ from agents.web_agent import ask_web_agent
 from agents.news_agent import ask_news_agent
 from agents.research_agent import ask_research_agent
 from agents.deep_research.agent import ask_deep_research_agent
+from contextlib import aclosing
 
 def create_supervisor_agent(checkpointer, user_name=None):
 
@@ -71,82 +72,74 @@ async def stream_supervisor_agent(
     thread_id,
     user_id,
 ):
-    async for chunk in supervisor_agent.astream(
-        {
-            "messages": messages
-        },
-        config={
-            "configurable": {
-                "thread_id": thread_id,
-                "user_id": user_id,
-            }
-        },
-        stream_mode=["custom", "messages"],
-        version="v2",
-    ):
-
-        chunk_type = chunk.get("type")
-
-        # TOOL / AGENT PROGRESS
-        if chunk_type == "custom":
-
-            data = chunk.get("data")
-
-            print(
-                "[CUSTOM PROGRESS]",
-                data
-            )
-
-            if (
-                isinstance(data, dict)
-                and data.get("event_type") == "source"
-            ):
-                yield {
-                    "type": "sources",
-                    "data": data,
+    async with aclosing(
+        supervisor_agent.astream(
+            {"messages": messages},
+            config={
+                "configurable": {
+                    "thread_id": thread_id,
+                    "user_id": user_id,
                 }
+            },
+            stream_mode=["custom", "messages"],
+            version="v2",
+        )
+    ) as graph_stream:
 
-            else:
+        async for chunk in graph_stream:
 
-                yield {
-                    "type": "progress",
-                    "data": data,
-                }
+            chunk_type = chunk.get("type")
 
-        # LLM TOKEN STREAMING
+            # TOOL / AGENT PROGRESS
+            if chunk_type == "custom":
 
-        elif chunk_type == "messages":
-            message = chunk.get("data")
-            if not message:
-                continue
+                data = chunk.get("data")
 
-            if isinstance(message, tuple):
+                print("[CUSTOM PROGRESS]", data)
 
-                message_chunk, metadata = message
-
-                agent_name = metadata.get(
-                    "lc_agent_name"
-                )
-
-                node_name = metadata.get(
-                    "langgraph_node"
-                )
-
-                # Only Supervisor model tokens
                 if (
-                    agent_name == "supervisor_agent"
-                    and node_name == "model"
+                    isinstance(data, dict)
+                    and data.get("event_type") == "source"
                 ):
+                    yield {
+                        "type": "sources",
+                        "data": data,
+                    }
+                else:
+                    yield {
+                        "type": "progress",
+                        "data": data,
+                    }
+            
+            # LLM TOKEN STREAMING
+            elif chunk_type == "messages":
+        
+                message = chunk.get("data")
 
-                    content = getattr(
-                        message_chunk,
-                        "content",
-                        "",
-                    )
+                if not message:
+                    continue
 
-                    if content:
+                if isinstance(message, tuple):
 
-                        yield {
-                            "type": "token",
-                            "data": content,
-                        }
+                    message_chunk, metadata = message
+            
+                    agent_name = metadata.get("lc_agent_name")
+                    node_name = metadata.get("langgraph_node")
+
+                    # Only Supervisor model tokens
+                    if (
+                        agent_name == "supervisor_agent"
+                        and node_name == "model"
+                    ):
+
+                        content = getattr(
+                            message_chunk,
+                            "content",
+                            "",
+                        )
+
+                        if content:
+                            yield {
+                                "type": "token",
+                                "data": content,
+                            }
