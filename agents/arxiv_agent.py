@@ -2,7 +2,7 @@ import json
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.tools import ToolRuntime, tool
-from middleware.tool_limit import ToolCallLimitMiddleware
+from langchain.agents.middleware import ToolCallLimitMiddleware
 from prompts import ARXIV_AGENT_PROMPT
 from config import model
 from tools.arxiv_search import arxiv_search
@@ -20,7 +20,11 @@ arxiv_agent = create_agent(
     name="arxiv_agent",
     checkpointer=checkpointer,
     middleware=[
-        ToolCallLimitMiddleware(max_tool_calls=3)
+        ToolCallLimitMiddleware(
+            run_limit=3,
+            exit_behavior="continue",
+            tool_name="arxiv_search",
+        )
     ],
 )
 
@@ -96,15 +100,20 @@ async def ask_arxiv_agent(
 
         # Agent updates
         elif chunk_type == "updates":
-
-            update_data = chunk.get("data", {})
+            update_data = chunk.get("data") or {}
 
             for node_update in update_data.values():
+                if not isinstance(node_update, dict):
+                    continue
 
-                node_messages = node_update.get(
-                    "messages",
-                    []
-                )
+                node_messages = node_update.get("messages", [])
+
+                for message in node_messages:
+                    if getattr(message, "type", None) == "ai":
+                        content = getattr(message, "content", "")
+
+                        if content:
+                            final_answer = content
 
                 for message in node_messages:
 

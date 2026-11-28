@@ -2,7 +2,7 @@ import json
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.tools import ToolRuntime, tool
-from middleware.tool_limit import ToolCallLimitMiddleware
+from langchain.agents.middleware import ToolCallLimitMiddleware
 from config import model
 from prompts import NEWS_AGENT_PROMPT
 from tools.exa_news_search import exa_news_search
@@ -17,7 +17,11 @@ news_agent = create_agent(
     name="news_agent",
     checkpointer=checkpointer,
     middleware=[
-        ToolCallLimitMiddleware(max_tool_calls=3)
+        ToolCallLimitMiddleware(
+            run_limit=3,
+            exit_behavior="continue",
+            tool_name="exa_news_search",
+        )
     ],
 )
 
@@ -79,18 +83,23 @@ async def ask_news_agent(messages, runtime: ToolRuntime):
         if chunk_type == "custom":
 
             data = chunk.get("data")
-
-            print(
-                f"[NEWS PROGRESS] {data}"
-            )
-
             writer(data)
 
         elif chunk_type == "updates":
-            update_data = chunk.get("data", {})
+            update_data = chunk.get("data") or {}
 
-            for node_update in update_data.values(): 
+            for node_update in update_data.values():
+                if not isinstance(node_update, dict):
+                    continue
+
                 node_messages = node_update.get("messages", [])
+
+                for message in node_messages:
+                    if getattr(message, "type", None) == "ai":
+                        content = getattr(message, "content", "")
+
+                        if content:
+                            final_answer = content
 
                 for message in node_messages:
                     if getattr(message, "type", None) == "ai":

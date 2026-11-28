@@ -1,50 +1,61 @@
+from contextvars import ContextVar
+
 from langchain.agents.middleware import AgentMiddleware
+from langchain_core.messages import ToolMessage
+
+
+tool_call_counter = ContextVar("tool_call_counter", default=None)
 
 
 class ToolCallLimitMiddleware(AgentMiddleware):
-    """Limit the number of tool calls made by an agent."""
+    """Limit tool calls within one agent invocation."""
 
-    def __init__(self, max_tool_calls: int = 5):
+    def __init__(self, max_tool_calls: int = 3):
         self.max_tool_calls = max_tool_calls
 
-    def wrap_tool_call(self, request, handler):
-        """Intercept every synchronous tool call."""
+    def _check_limit(self, request):
+        counter = tool_call_counter.get()
 
-        state = request.state
+        if counter is None:
+            counter = {"count": 0}
+            tool_call_counter.set(counter)
 
-        tool_call_count = state.get("tool_call_count", 0)
-
-        if tool_call_count >= self.max_tool_calls:
-            raise RuntimeError(
-                f"Tool call limit of {self.max_tool_calls} reached."
+        if counter["count"] >= self.max_tool_calls:
+            print(
+                f"[TOOL LIMIT] {self.max_tool_calls}/"
+                f"{self.max_tool_calls} - LIMIT REACHED"
             )
 
-        state["tool_call_count"] = tool_call_count + 1
+            return ToolMessage(
+                content=(
+                    "Tool call limit reached. Do not search again. "
+                    "Use the results already collected to generate "
+                    "your final answer."
+                ),
+                tool_call_id=request.tool_call["id"],
+            )
+
+        counter["count"] += 1
 
         print(
-            f"[TOOL LIMIT] "
-            f"{state['tool_call_count']}/{self.max_tool_calls}"
+            f"[TOOL LIMIT] {counter['count']}/"
+            f"{self.max_tool_calls}"
         )
+
+        return None
+
+    def wrap_tool_call(self, request, handler):
+        result = self._check_limit(request)
+
+        if result is not None:
+            return result
 
         return handler(request)
 
     async def awrap_tool_call(self, request, handler):
-        """Intercept every asynchronous tool call."""
+        result = self._check_limit(request)
 
-        state = request.state
-
-        tool_call_count = state.get("tool_call_count", 0)
-
-        if tool_call_count >= self.max_tool_calls:
-            raise RuntimeError(
-                f"Tool call limit of {self.max_tool_calls} reached."
-            )
-
-        state["tool_call_count"] = tool_call_count + 1
-
-        print(
-            f"[ASYNC TOOL LIMIT] "
-            f"{state['tool_call_count']}/{self.max_tool_calls}"
-        )
+        if result is not None:
+            return result
 
         return await handler(request)
