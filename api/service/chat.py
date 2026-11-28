@@ -3,7 +3,8 @@
 
 import json
 from uuid import uuid4
-
+from fastapi import Request
+import asyncio
 from fastapi import HTTPException, status
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
@@ -120,6 +121,7 @@ async def create_chat_stream(
     user_name: str,
     thread_id: str,
     previous_messages: list[dict],
+    http_request: Request,
 ):
 
     messages = [
@@ -155,33 +157,38 @@ async def create_chat_stream(
         activity_events = []
         retrieved_sources = []
 
-        async for event in stream_supervisor_agent(
-            supervisor_agent,
-            messages,
-            thread_id,
-            user_id,
-        ):
-            if event["type"] == "progress":
-                activity_events.append(event["data"])
+        try:
+            async for event in stream_supervisor_agent(
+                supervisor_agent,
+                messages,
+                thread_id,
+                user_id,
+            ):
+                if event["type"] == "progress":
+                    activity_events.append(event["data"])
 
-            elif event["type"] == "sources":
-                source_event = event["data"]
-                source = source_event.get("source", {})
-                source_url = source.get("url")
+                elif event["type"] == "sources":
+                    source_event = event["data"]
+                    source = source_event.get("source", {})
+                    source_url = source.get("url")
 
-                if source_url and not any(
-                    item.get("source", {}).get("url") == source_url
-                    for item in retrieved_sources
-                ):
-                    retrieved_sources.append(source_event)
+                    if source_url and not any(
+                        item.get("source", {}).get("url") == source_url
+                        for item in retrieved_sources
+                    ):
+                        retrieved_sources.append(source_event)
 
-            if event["type"] == "token":
-                token = event["data"]
-                final_answer += token
+                if event["type"] == "token":
+                    token = event["data"]
+                    final_answer += token
+                    print(token, end="", flush=True)
 
-                print(token, end="", flush=True)
+                yield f"data: {json.dumps(event, default=str)}\n\n"
 
-            yield f"data: {json.dumps(event, default=str)}\n\n"
+        except asyncio.CancelledError:
+            print("[CHAT STREAM] Cancellation received!")
+            raise
+            raise
 
         if final_answer:
             await async_save_message(
