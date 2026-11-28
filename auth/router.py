@@ -58,12 +58,29 @@ api_router = APIRouter(prefix="/api/auth", tags=["auth"])
 async def login(
     form: OAuth2PasswordRequestForm = Depends(),
 ) -> Token:
-    """Exchange a username/password for a JWT access token."""
+    print("LOGIN USERNAME:", repr(form.username))
+    print("PASSWORD LENGTH:", len(form.password))
+
     user = get_user(form.username)
 
-    if user is None or not verify_password(form.password, user["password_hash"]):
+    print("USER FOUND:", user is not None)
+
+    if user is None:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=401,
+            detail="Invalid username or password",
+        )
+
+    password_valid = verify_password(
+        form.password,
+        user["password_hash"],
+    )
+
+    print("PASSWORD VALID:", password_valid)
+
+    if not password_valid:
+        raise HTTPException(
+            status_code=401,
             detail="Invalid username or password",
         )
 
@@ -72,11 +89,11 @@ async def login(
     return Token(
         access_token=access_token,
         user=UserOut(
+            id=user["id"],
             username=user["username"],
             is_admin=user["is_admin"],
         ),
     )
-
 
 @api_router.post(
     "/register",
@@ -86,10 +103,8 @@ async def login(
 async def register(
     payload: RegisterRequest,
 ) -> Token:
-    """Create a new account and return a JWT so the user is signed in immediately.
+    """Create a new account and return a JWT."""
 
-    Returns ``409 Conflict`` when the username is already taken.
-    """
     username = payload.username.strip()
 
     created = create_user(username, hash_password(payload.password))
@@ -100,13 +115,24 @@ async def register(
             detail="Username is already taken",
         )
 
-    access_token = create_access_token(subject=username)
+    user = get_user(username)
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="User was created but could not be retrieved.",
+        )
+
+    access_token = create_access_token(subject=user["username"])
 
     return Token(
         access_token=access_token,
-        user=UserOut(username=username, is_admin=False),
+        user=UserOut(
+            id=user["id"],
+            username=user["username"],
+            is_admin=user["is_admin"],
+        ),
     )
-
 
 @api_router.get("/me", response_model=UserOut)
 async def me(

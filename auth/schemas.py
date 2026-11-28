@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field
 class UserOut(BaseModel):
     """Public user information returned to the client."""
 
+    id: int
     username: str
     is_admin: bool = False
-
 
 class RegisterRequest(BaseModel):
     """Payload for creating a new account."""

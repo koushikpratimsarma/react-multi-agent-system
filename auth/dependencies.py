@@ -32,6 +32,7 @@ def get_current_user(
         raise credentials_exception
 
     return UserOut(
+        id=user["id"],
         username=user["username"],
         is_admin=user["is_admin"],
     )
