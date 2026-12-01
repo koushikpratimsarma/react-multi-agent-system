@@ -3,8 +3,8 @@ import ActivityTimeline from '../agents/ActivityTimeline'
 import SourcesPanel from '../agents/SourcesPanel'
 import MarkdownRenderer from '../markdown/MarkdownRenderer'
 import CopyResponse from './CopyResponse'
-
-function ChatMessage({ msg }) {
+import ResearchPlanCard from './ResearchPlanCard'
+function ChatMessage({ msg, onResearchApproval }) {
   return (
     <div
       className={`flex gap-3 ${
@@ -21,6 +21,7 @@ function ChatMessage({ msg }) {
       )}
 
       {/* Message Content */}
+      
       <div className="max-w-[80%]">
         <div
           className={`rounded-2xl px-5 py-3 text-sm leading-6 ${
@@ -49,18 +50,29 @@ function ChatMessage({ msg }) {
             ) : (
               msg.content
             )
-          ) : (
+          ) : !msg.researchPlan ? (
             <span className="text-gray-400 animate-pulse">
               Thinking...
             </span>
+          ) : null}
+
+          {/* Deep Research Plan */}
+          {msg.role === 'assistant' && msg.researchPlan && (
+            <ResearchPlanCard
+              plan={msg.researchPlan}
+              status={msg.researchStatus}
+              onApprove={() => onResearchApproval(msg, true)}
+              onReject={() => onResearchApproval(msg, false)}
+            />
           )}
         </div>
 
-        {/* Copy Assistant Response */}
-        {msg.role === 'assistant' && msg.content && (
-          <CopyResponse content={msg.content} />
-        )}
-      </div>
+  {/* Copy Assistant Response */}
+  {msg.role === 'assistant' && msg.content && (
+    <CopyResponse content={msg.content} />
+  )}
+</div>
+
 
       {/* User Avatar */}
       {msg.role === 'user' && (

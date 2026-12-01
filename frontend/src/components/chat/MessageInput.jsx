@@ -1,13 +1,47 @@
+
 function MessageInput({
   message,
   setMessage,
   handleSendMessage,
   handleStopGeneration,
   isTyping,
+  chatMode,
+  setChatMode,
 }) {
   return (
     <div className="px-6 pb-6">
       <div className="mx-auto w-full max-w-3xl">
+
+        {/* Mode Selector */}
+        <div className="mb-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setChatMode('chat')}
+            disabled={isTyping}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              chatMode === 'chat'
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
+            } disabled:opacity-50`}
+          >
+            Chat
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setChatMode('deep_research')}
+            disabled={isTyping}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              chatMode === 'deep_research'
+                ? 'bg-blue-600 text-white'
+                : 'bg-gray-800 text-gray-400 hover:bg-gray-700'
+            } disabled:opacity-50`}
+          >
+            Deep Research
+          </button>
+        </div>
+
+        {/* Message Input */}
         <div className="flex items-center gap-3 rounded-2xl border border-gray-700 bg-gray-900 p-3 shadow-lg">
           <input
             type="text"
@@ -18,7 +52,11 @@ function MessageInput({
                 handleSendMessage()
               }
             }}
-            placeholder="Ask anything..."
+            placeholder={
+              chatMode === 'deep_research'
+                ? 'Describe what you want to research...'
+                : 'Ask anything...'
+            }
             disabled={isTyping}
             className="flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-500 disabled:opacity-50"
           />

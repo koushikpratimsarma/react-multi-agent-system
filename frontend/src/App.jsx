@@ -23,6 +23,7 @@ import useChat from './hooks/useChat'
 
 function App() {
   const [message, setMessage] = useState('')
+  const [chatMode, setChatMode] = useState('chat')
   const messagesEndRef = useRef(null)
   const [openMenuChatId, setOpenMenuChatId] = useState(null)
 
@@ -49,6 +50,7 @@ function App() {
     isTyping,
     handleSendMessage,
     handleStopGeneration,
+    handleResearchApproval,
   } = useChat({
     message,
     setMessage,
@@ -56,6 +58,7 @@ function App() {
     setChats,
     currentChatId,
     handleLogout,
+    chatMode,
   })
 
   useEffect(() => {
@@ -104,7 +107,11 @@ if (!user) {
             ) : (
               <div className="mx-auto max-w-3xl space-y-6">
                 {currentChat?.messages.map((msg) => (
-                  <ChatMessage key={msg.id} msg={msg} />
+                  <ChatMessage
+                    key={msg.id}
+                    msg={msg}
+                    onResearchApproval={handleResearchApproval}
+                  />
                 ))}
 
                 <div ref={messagesEndRef} />
@@ -119,6 +126,8 @@ if (!user) {
             handleSendMessage={handleSendMessage}
             handleStopGeneration={handleStopGeneration}
             isTyping={isTyping}
+            chatMode={chatMode}
+            setChatMode={setChatMode}
           />
         </section>
       </main>

@@ -1,6 +1,9 @@
 
 import { useState, useRef } from 'react'
-import { streamChat } from '../api/chat'
+import {
+  streamChat,
+  approveDeepResearch,
+} from '../api/chat'
 
 function useChat({
   message,
@@ -9,6 +12,7 @@ function useChat({
   setChats,
   currentChatId,
   handleLogout,
+  chatMode,
 }) {
   const [isTyping, setIsTyping] = useState(false)
   const abortControllerRef = useRef(null)
@@ -16,6 +20,93 @@ function useChat({
   function handleStopGeneration() {
     abortControllerRef.current?.abort()
   }
+
+  
+  async function handleResearchApproval(msg, approved) {
+    if (msg.researchStatus !== 'awaiting_approval') return
+
+    const chat = chats.find(
+      (item) => item.id === currentChatId
+    )
+
+    if (!chat?.thread_id) {
+      console.error('Conversation thread ID is missing.')
+      return
+    }
+
+    const token = localStorage.getItem('access_token')
+
+    if (!token) {
+      handleLogout()
+      return
+    }
+
+    const updateMessage = (updates) => {
+      setChats((previousChats) =>
+        previousChats.map((item) =>
+          item.id === currentChatId
+            ? {
+                ...item,
+                messages: item.messages.map((message) =>
+                  message.id === msg.id
+                    ? { ...message, ...updates }
+                    : message
+                ),
+              }
+            : item
+        )
+      )
+    }
+
+    updateMessage({
+      researchStatus: 'processing',
+      researchDecision: approved ? 'approved' : 'rejected',
+    })
+
+    try {
+      await approveDeepResearch({
+        threadId: chat.thread_id,
+        approved,
+        plan: approved ? msg.researchPlan : null,
+        token,
+
+        onEvent: (event) => {
+          console.log('DEEP RESEARCH EVENT:', event)
+
+          if (event.type === 'deep_research_started') {
+            updateMessage({
+              researchStatus: approved
+                ? 'researching'
+                : 'rejecting',
+            })
+          }
+
+          if (event.type === 'deep_research_complete') {
+            updateMessage({
+              researchStatus: event.data.status,
+              finalReport: event.data.final_report,
+              researchFindings: event.data.research_findings,
+            })
+          }
+
+          if (event.type === 'error') {
+            updateMessage({
+              researchStatus: 'error',
+              researchError: event.data?.message,
+            })
+          }
+        },
+      })
+    } catch (error) {
+      console.error('Deep Research approval failed:', error)
+
+      updateMessage({
+        researchStatus: 'error',
+        researchError: error.message,
+      })
+    }
+  }
+
 
   async function handleSendMessage() {
     const trimmedMessage = message.trim()
@@ -78,6 +169,7 @@ function useChat({
       await streamChat({
         message: trimmedMessage,
         threadId: chat?.thread_id ?? null,
+        mode: chatMode,
         token,
         signal: controller.signal,
 
@@ -92,7 +184,31 @@ function useChat({
               )
             )
           }
+          // Receive Deep Research plan
+          if (event.type === 'deep_research_plan') {
+            const researchData = event.data
 
+            setChats((previousChats) =>
+              previousChats.map((item) =>
+                item.id === chatId
+                  ? {
+                      ...item,
+                      messages: item.messages.map((msg) =>
+                        msg.id === assistantMessageId
+                          ? {
+                              ...msg,
+                              researchPlan: researchData.plan,
+                              workflowThreadId:
+                                researchData.workflow_thread_id,
+                              researchStatus: 'awaiting_approval',
+                            }
+                          : msg
+                      ),
+                    }
+                  : item
+              )
+            )
+          }
           // 2. Receive assistant response tokens
           if (event.type === 'token') {
             const tokenText =
@@ -232,6 +348,7 @@ function useChat({
     isTyping,
     handleSendMessage,
     handleStopGeneration,
+    handleResearchApproval,
   }
 }
 
