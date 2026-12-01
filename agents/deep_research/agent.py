@@ -12,7 +12,7 @@ from deepagents import create_deep_agent
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.agents.middleware import TodoListMiddleware
 from langchain.tools import ToolRuntime, tool
-from middleware.tool_limit import ToolCallLimitMiddleware
+from langchain.agents.middleware import ToolCallLimitMiddleware
 from config import model
 from prompts import DEEP_RESEARCH_AGENT_PROMPT
 from db.database import async_save_message
@@ -35,12 +35,12 @@ deep_research_agent = create_deep_agent(
     name="deep_research_agent",
     checkpointer=checkpointer,
     middleware=[
-        # Deep Agents supports this middleware, but its planning-state type
-        # is narrower than DeepAgentState in the public type signature.
-        cast(Any, TodoListMiddleware()),
-        ToolCallLimitMiddleware(max_tool_calls=12)
+        ToolCallLimitMiddleware(
+            run_limit=12,
+            exit_behavior="continue",
+        )
     ],
-    skills=[
+        skills=[
         "agents/deep_research/skills/web-research",
         "agents/deep_research/skills/academic-research",
         "agents/deep_research/skills/fact-checking",

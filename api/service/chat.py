@@ -7,7 +7,7 @@ from fastapi import Request
 import asyncio
 from fastapi import HTTPException, status
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
+from agents.deep_research.workflow import create_deep_research_workflow
 from agents.supervisor_agent import (
     ask_supervisor_agent,
     create_supervisor_agent,
@@ -138,18 +138,62 @@ async def create_chat_stream(
     ) as checkpointer:
 
         await checkpointer.setup()
-
-        supervisor_agent = create_supervisor_agent(
-            checkpointer,
-            user_name=user_name,
-        )
-
         await async_save_message(
             thread_id=thread_id,
             user_id=user_id,
             role="user",
             content=request.message,
             agent_name=None,
+        )
+        deep_research_workflow = create_deep_research_workflow(
+            checkpointer
+        )
+        # DEEP RESEARCH EXECUTION
+        if request.mode == "deep_research":
+
+            deep_thread_id = f"{thread_id}_deep_research"
+
+            result = await deep_research_workflow.ainvoke(
+                {
+                    "query": request.message,
+                    "plan": None,
+                    "approved_plan": None,
+                    "research_findings": [],
+                    "final_report": None,
+                    "status": "pending",
+                },
+                config={
+                    "configurable": {
+                        "thread_id": deep_thread_id,
+                    }
+                },
+            )
+
+            interrupts = result.get("__interrupt__", [])
+
+            if interrupts:
+                interrupt_data = interrupts[0].value
+
+                plan_event = {
+                    "type": "deep_research_plan",
+                    "data": {
+                        "workflow_thread_id": deep_thread_id,
+                        **interrupt_data,
+                    },
+                }
+
+                yield f"data: {json.dumps(plan_event, default=str)}\n\n"
+                return
+
+            raise RuntimeError(
+                "Deep Research workflow did not pause for plan approval."
+            )
+
+
+        # NORMAL CHAT EXECUTION
+        supervisor_agent = create_supervisor_agent(
+            checkpointer,
+            user_name=user_name,
         )
 
         final_answer = ""
@@ -187,7 +231,6 @@ async def create_chat_stream(
 
         except asyncio.CancelledError:
             print("[CHAT STREAM] Cancellation received!")
-            raise
             raise
 
         if final_answer:
