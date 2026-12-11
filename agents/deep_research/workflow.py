@@ -2,6 +2,7 @@
 from typing import TypedDict, Any
 from config import model
 import json
+from langgraph.config import get_stream_writer
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt, Command
 from agents.deep_research.agent import deep_research_agent
@@ -80,10 +81,62 @@ def route_after_approval(
 
     return "rejected"
 
+def emit_tool_events(messages, writer, active_tools):
+    """Extract and stream actual tool-call lifecycle events."""
+
+    for message in messages:
+
+        # AI message requesting tool execution
+        if getattr(message, "type", None) == "ai":
+
+            for tool_call in getattr(message, "tool_calls", []) or []:
+
+                tool_name = tool_call.get("name", "unknown")
+                tool_input = tool_call.get("args", {})
+                tool_call_id = tool_call.get("id")
+
+                if tool_call_id:
+                    active_tools[tool_call_id] = tool_name
+
+                writer({
+                    "event": "tool_started",
+                    "tool_name": tool_name,
+                    "tool_input": tool_input,
+                    "status": "running",
+                })
+
+        # Tool execution result
+        elif getattr(message, "type", None) == "tool":
+
+            tool_name = getattr(message, "name", None)
+            tool_call_id = getattr(message, "tool_call_id", None)
+
+            if not tool_name and tool_call_id:
+                tool_name = active_tools.get(tool_call_id)
+
+            content = getattr(message, "content", "")
+
+            if not isinstance(content, str):
+                content = str(content)
+
+            writer({
+                "event": "tool_completed",
+                "tool_name": tool_name or "unknown",
+                "result_summary": content[:500],
+                "status": "completed",
+            })
+
+            if tool_call_id:
+                active_tools.pop(tool_call_id, None)
+
+
+
 async def research_execution_node(
     state: DeepResearchState,
 ) -> dict:
-    """Execute research for every approved research question."""
+    """Execute research and stream question/tool activity."""
+
+    writer = get_stream_writer()
 
     approved_plan = state["approved_plan"]
 
@@ -91,15 +144,24 @@ async def research_execution_node(
         raise ValueError("No approved research plan found.")
 
     research_questions = approved_plan["research_questions"]
+    total_questions = len(research_questions)
 
     findings = []
 
     for index, question in enumerate(research_questions, start=1):
 
-        print(f"\n[RESEARCH] Question {index}/{len(research_questions)}")
-        print(question)
+        writer({
+            "event": "research_question_started",
+            "current_question": index,
+            "total_questions": total_questions,
+            "question": question,
+            "status": "in_progress",
+        })
 
-        result = await deep_research_agent.ainvoke(
+        active_tools = {}
+        answer = ""
+
+        async for chunk in deep_research_agent.astream(
             {
                 "messages": [
                     {
@@ -113,27 +175,70 @@ async def research_execution_node(
                         ),
                     }
                 ]
-            }
-        )
+            },
+            stream_mode=["updates", "custom"],
+            version="v2",
+        ):
 
-        messages = result.get("messages", [])
+            chunk_type = chunk.get("type")
+            chunk_data = chunk.get("data")
 
-        answer = ""
+            if chunk_type == "custom":
+                writer({
+                    "event": "agent_progress",
+                    "data": chunk_data,
+                })
 
-        for message in reversed(messages):
-            if getattr(message, "type", None) == "ai":
-                if getattr(message, "tool_calls", None):
+            elif chunk_type == "updates":
+
+                if not isinstance(chunk_data, dict):
                     continue
 
-                content = getattr(message, "content", "")
+                for node_name, node_update in chunk_data.items():
 
-                if isinstance(content, str) and content.strip():
-                    answer = content
-                    break
+                    if not isinstance(node_update, dict):
+                        continue
 
-        findings.append({
+                    messages = node_update.get("messages") or []
+
+                    if not isinstance(messages, list):
+                        continue
+
+                    emit_tool_events(
+                        messages,
+                        writer,
+                        active_tools,
+                    )
+
+                    # Capture final AI answer
+                    for message in messages:
+
+                        if getattr(message, "type", None) != "ai":
+                            continue
+
+                        if getattr(message, "tool_calls", None):
+                            continue
+
+                        content = getattr(message, "content", "")
+
+                        if isinstance(content, str) and content.strip():
+                            answer = content
+
+        finding = {
             "question": question,
             "answer": answer,
+        }
+
+        findings.append(finding)
+
+        # Stream completed question and its findings
+        writer({
+            "event": "research_question_completed",
+            "current_question": index,
+            "total_questions": total_questions,
+            "question": question,
+            "answer": answer,
+            "status": "completed",
         })
 
     return {
@@ -141,11 +246,18 @@ async def research_execution_node(
         "status": "research_completed",
     }
 
+
 async def synthesis_node(
     state: DeepResearchState,
 ) -> dict:
     """Synthesize individual research findings into a final report."""
+    writer = get_stream_writer()
 
+    writer({
+        "event": "synthesis_started",
+        "message": "Generating the final research report...",
+        "status": "in_progress",
+    })
     approved_plan = state["approved_plan"]
     research_findings = state["research_findings"]
 
@@ -156,7 +268,11 @@ async def synthesis_node(
         raise ValueError("No research findings available for synthesis.")
 
     print("\n[SYNTHESIS] Generating final research report...")
-
+    writer({
+        "event": "synthesis_completed",
+        "message": "Final research report generated successfully.",
+        "status": "completed",
+    })
     research_material = json.dumps(
         research_findings,
         indent=2,

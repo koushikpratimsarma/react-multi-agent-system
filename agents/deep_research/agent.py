@@ -12,7 +12,7 @@ from deepagents import create_deep_agent
 from langgraph.checkpoint.memory import InMemorySaver
 from langchain.agents.middleware import TodoListMiddleware
 from langchain.tools import ToolRuntime, tool
-from langchain.agents.middleware import ToolCallLimitMiddleware
+#from langchain.agents.middleware import ToolCallLimitMiddleware
 from config import model
 from prompts import DEEP_RESEARCH_AGENT_PROMPT
 from db.database import async_save_message
@@ -34,12 +34,12 @@ deep_research_agent = create_deep_agent(
     system_prompt=DEEP_RESEARCH_AGENT_PROMPT,
     name="deep_research_agent",
     checkpointer=checkpointer,
-    middleware=[
-        ToolCallLimitMiddleware(
-            run_limit=12,
-            exit_behavior="continue",
-        )
-    ],
+    # middleware=[
+    #     ToolCallLimitMiddleware(
+    #         run_limit=12,
+    #         exit_behavior="continue",
+    #     )
+    # ],
         skills=[
         "agents/deep_research/skills/web-research",
         "agents/deep_research/skills/academic-research",
