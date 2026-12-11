@@ -6,10 +6,9 @@ to the chat UI. Protected endpoints read the token from the
 Authorization header via auth.dependencies.get_current_user.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, status
+
 from fastapi.security import OAuth2PasswordRequestForm
-from fastapi.templating import Jinja2Templates
 
 from auth.dependencies import get_current_user
 from auth.schemas import RegisterRequest, Token, UserOut
@@ -19,32 +18,6 @@ from auth.security import (
     verify_password,
 )
 from db.database import create_user, get_user
-
-
-templates = Jinja2Templates(directory="templates")
-
-
-# ---------------------------------------------------------
-# Pages
-# ---------------------------------------------------------
-
-page_router = APIRouter(include_in_schema=False)
-
-
-@page_router.get("/login")
-async def login_page(request: Request):
-    """Serve the login form. Auth state is handled client-side with JWT."""
-    return templates.TemplateResponse(
-        request=request,
-        name="login.html",
-        context={},
-    )
-
-
-@page_router.get("/logout")
-async def logout(request: Request):
-    """Redirect target for the logout link (the token is cleared client-side)."""
-    return RedirectResponse(url="/login", status_code=303)
 
 
 # ---------------------------------------------------------
