@@ -71,29 +71,56 @@ function useChat({
         token,
 
         onEvent: (event) => {
-          console.log('DEEP RESEARCH EVENT:', event)
+          console.log("DEEP RESEARCH EVENT:", event);
 
-          if (event.type === 'deep_research_started') {
+          if (event.type === "deep_research_started") {
             updateMessage({
-              researchStatus: approved
-                ? 'researching'
-                : 'rejecting',
-            })
+              researchStatus: approved ? "researching" : "rejecting",
+              researchProgress: [],
+            });
           }
 
-          if (event.type === 'deep_research_complete') {
+          else if (event.type === "deep_research_progress") {
+            const progress = event.data;
+
+            setChats((previousChats) =>
+              previousChats.map((item) =>
+                item.id === currentChatId
+                  ? {
+                      ...item,
+                      messages: item.messages.map((message) =>
+                        message.id === msg.id
+                          ? {
+                              ...message,
+                              researchProgress: [
+                                ...(message.researchProgress || []),
+                                {
+                                  ...progress,
+                                  timestamp: new Date().toISOString(),
+                                },
+                              ],
+                            }
+                          : message
+                      ),
+                    }
+                  : item
+              )
+            );
+          }
+
+          else if (event.type === "deep_research_complete") {
             updateMessage({
               researchStatus: event.data.status,
               finalReport: event.data.final_report,
-              researchFindings: event.data.research_findings,
-            })
+              researchFindings: event.data.research_findings || [],
+            });
           }
 
-          if (event.type === 'error') {
+          else if (event.type === "error") {
             updateMessage({
-              researchStatus: 'error',
-              researchError: event.data?.message,
-            })
+              researchStatus: "error",
+              researchError: event.data.message,
+            });
           }
         },
       })
