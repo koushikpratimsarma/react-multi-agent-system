@@ -4,6 +4,7 @@ from langchain.tools import ToolRuntime, tool
 from config import TAVILY_API_KEY
 from db.database import async_save_tool_call
 
+
 def format_tavily_results(data: dict) -> str:
 
     results = data.get("results", [])
@@ -68,6 +69,7 @@ async def tavily_web_search(
 
     writer = runtime.stream_writer
     thread_id = runtime.config["configurable"]["thread_id"]
+    print(f"[TAVILY TOOL CALL] Thread: {thread_id}")
 
     writer({
         "event_type": "tool_start",
@@ -124,6 +126,10 @@ async def tavily_web_search(
                 headers=headers,
                 json=payload,
             )
+            print("\n========== TAVILY HTTP REQUEST ==========")
+            print(f"Thread ID: {thread_id}")
+            print(f"Search query: {query}")
+            print("=========================================\n")
 
         response.raise_for_status()
 

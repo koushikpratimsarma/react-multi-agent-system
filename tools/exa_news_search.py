@@ -4,6 +4,7 @@ from langchain.tools import ToolRuntime, tool
 from db.database import async_save_tool_call
 from config import EXA_API_KEY
 
+
 def format_exa_results(data: dict) -> str:
     results = data.get("results", [])
 
@@ -14,64 +15,44 @@ def format_exa_results(data: dict) -> str:
 
     for index, result in enumerate(results, start=1):
 
-        title = result.get(
-            "title",
-            "No title",
+        title = result.get("title") or "No title"
+
+        published_date = (
+            result.get("publishedDate")
+            or "Not available"
         )
 
-        url = result.get(
-            "url",
-            "No URL",
-        )
+        author = result.get("author") or "Not available"
 
-        published_date = result.get(
-            "publishedDate",
-            "Not available",
-        )
+        url = result.get("url") or "Not available"
 
-        author = result.get(
-            "author",
-            "Not available",
-        )
+        # Extract article content
+        content = result.get("text") or ""
 
-        highlights = result.get(
-            "highlights",
-            [],
-        )
+        # Use highlights if full text is unavailable
+        if not content:
+            highlights = result.get("highlights") or []
 
-        text = result.get(
-            "text",
-            "",
-        )
+            if isinstance(highlights, list):
+                content = "\n".join(highlights)
+            else:
+                content = str(highlights)
 
-        if highlights:
-            content = " ".join(highlights)
-
-        elif text:
-            content = text
-
-        else:
-            content = "No content available."
-
-        content = content[:500]
+        if not content:
+            content = "No article content available."
 
         formatted_result = f"""
 Source: {index}
 Title: {title}
 Published Date: {published_date}
 Author: {author}
-Summary: {content}
+Content: {content}
 URL: {url}
 """.strip()
 
-        formatted_results.append(
-            formatted_result
-        )
+        formatted_results.append(formatted_result)
 
-    return "\n\n".join(
-        formatted_results
-    )
-
+    return "\n\n".join(formatted_results)
 
 with open(
     "descriptions.json",
@@ -86,6 +67,7 @@ async def exa_news_search(
     query: str,
     runtime: ToolRuntime,
 ) -> str:
+    print(f"\n[EXA SEARCH QUERY] {query}\n")
 
     writer = runtime.stream_writer
 
@@ -175,10 +157,23 @@ async def exa_news_search(
             }
 
             # Send this source immediately
+            source = {
+                "title": result.get("title", "No title"),
+                "url": result.get("url", ""),
+                "published_date": result.get(
+                    "publishedDate",
+                    "Not available",
+                ),
+                "author": result.get(
+                    "author",
+                    "Not available",
+                ),
+                "source_type": "news",
+            }
+
             writer({
                 "event_type": "source",
                 "agent": "news_agent",
-                "source_type": "news",
                 "index": index,
                 "source": source,
             })
@@ -191,16 +186,6 @@ async def exa_news_search(
             "message": "Exa News search completed",
             "result_count": len(results),
         })
-        # results_output = (
-        #     f"\n========== EXA NEWS RESULTS ==========\n"
-        #     f"Search query: {query}\n"
-        #     f"Total results: {len(data.get('results', []))}\n\n"
-        #     f"{clean_results}\n"
-        #     f"======================================"
-        # )
-
-        # writer(results_output)
-
         await async_save_tool_call(
             thread_id=thread_id,
             agent_name="news_agent",

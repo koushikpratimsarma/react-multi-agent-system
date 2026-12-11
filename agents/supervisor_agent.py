@@ -23,7 +23,7 @@ def create_supervisor_agent(checkpointer, user_name=None):
         name="supervisor_agent",
         checkpointer=checkpointer,
         middleware=[
-            AgentCallLimitMiddleware(max_agent_calls=8)
+            AgentCallLimitMiddleware(max_agent_calls=3)
         ],
     )
 
