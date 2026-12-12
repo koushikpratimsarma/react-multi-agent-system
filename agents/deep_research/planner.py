@@ -1,5 +1,6 @@
 
-from pydantic import BaseModel, Field
+import re
+from pydantic import BaseModel, Field, field_validator
 from config import model
 
 class ResearchPlan(BaseModel):
@@ -16,8 +17,15 @@ class ResearchPlan(BaseModel):
     research_questions: list[str] = Field(
         description="Specific questions that must be investigated.",
         min_length=3,
-        max_length=8,
+        max_length=20,
     )
+
+    @field_validator("research_questions", mode="before")
+    @classmethod
+    def clean_questions(cls, value):
+        if not isinstance(value, list):
+            return value
+        return [re.sub(r"^\s*(?:\d+\s*(?:\\?\.\s*|[):]\s*))+", "", q).strip() if isinstance(q, str) else q for q in value]
 
 
 async def generate_research_plan(query: str) -> ResearchPlan:

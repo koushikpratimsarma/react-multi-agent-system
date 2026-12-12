@@ -2,6 +2,8 @@
 from typing import TypedDict, Any
 from config import model
 import json
+import httpx
+from openai import APIConnectionError
 from langgraph.config import get_stream_writer
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt, Command
@@ -25,9 +27,22 @@ async def planning_node(
 ) -> dict:
     """Generate a structured research plan."""
 
+    writer = get_stream_writer()
+    writer({
+        "event": "planning_started",
+        "message": "Building the research plan",
+        "status": "in_progress",
+    })
+
     plan = await generate_research_plan(
         state["query"]
     )
+
+    writer({
+        "event": "planning_completed",
+        "message": "Research plan ready",
+        "status": "completed",
+    })
 
     return {
         "plan": plan.model_dump(),
@@ -102,6 +117,7 @@ def emit_tool_events(messages, writer, active_tools):
                     "event": "tool_started",
                     "tool_name": tool_name,
                     "tool_input": tool_input,
+                    "tool_call_id": tool_call_id,
                     "status": "running",
                 })
 
@@ -122,8 +138,9 @@ def emit_tool_events(messages, writer, active_tools):
             writer({
                 "event": "tool_completed",
                 "tool_name": tool_name or "unknown",
-                "result_summary": content[:500],
-                "status": "completed",
+                "tool_call_id": tool_call_id,
+                "result_summary": content[:4000],
+                "status": "error" if getattr(message, "status", None) == "error" else "completed",
             })
 
             if tool_call_id:
@@ -131,120 +148,146 @@ def emit_tool_events(messages, writer, active_tools):
 
 
 
-async def research_execution_node(
-    state: DeepResearchState,
-) -> dict:
-    """Execute research and stream question/tool activity."""
+class EmptyResearchResult(Exception):
+    """The research agent completed without an answer."""
+
+
+def describe_research_error(exc: Exception) -> tuple[str, bool]:
+    """Return a safe user-facing reason and whether a retry may help."""
+    if isinstance(exc, EmptyResearchResult):
+        return "The agent returned no findings.", True
+    status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
+    if status == 429:
+        return "The research provider is busy or rate limited.", True
+    if isinstance(status, int) and status >= 500:
+        return "The research provider is temporarily unavailable.", True
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError, httpx.TimeoutException, httpx.NetworkError, APIConnectionError)):
+        return "The research request timed out or the connection failed.", True
+    if status in (401, 403):
+        return "The research provider rejected the request.", False
+    return "This research attempt failed. Check the server logs for details.", False
+
+
+async def research_execution_node(state: DeepResearchState, config) -> dict:
+    """Research independent questions concurrently and accept new questions until synthesis."""
+    import asyncio
+    import os
+    import uuid
+    import logging
+    from agents.deep_research.run_queue import take_questions
 
     writer = get_stream_writer()
-
-    approved_plan = state["approved_plan"]
-
-    if not approved_plan:
+    plan = state["approved_plan"]
+    if not plan:
         raise ValueError("No approved research plan found.")
-
-    research_questions = approved_plan["research_questions"]
-    total_questions = len(research_questions)
-
+    configurable = config.get("configurable", {})
+    run_id = configurable.get("run_id")
+    user_id = configurable.get("user_id")
+    limit = max(1, min(int(os.getenv("RESEARCH_CONCURRENCY", "4")), 20))
+    semaphore = asyncio.Semaphore(limit)
+    tasks = set()
     findings = []
+    questions = list(plan["research_questions"])
 
-    for index, question in enumerate(research_questions, start=1):
+    async def investigate(item):
+        index, question, question_id = item["current_question"], item["question"], item["question_id"]
+        event_base = {"question_id": question_id, "current_question": index, "question": question}
+        writer({**event_base, "event": "research_question_queued", "status": "queued"})
+        async with semaphore:
+            def write_question_event(event):
+                writer({**event, **event_base})
 
-        writer({
-            "event": "research_question_started",
-            "current_question": index,
-            "total_questions": total_questions,
-            "question": question,
-            "status": "in_progress",
-        })
-
-        active_tools = {}
-        answer = ""
-
-        async for chunk in deep_research_agent.astream(
-            {
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Research topic: {approved_plan['research_topic']}\n"
-                            f"Research objective: {approved_plan['objective']}\n"
-                            f"Research question: {question}\n\n"
-                            "Investigate this question thoroughly. "
-                            "Return evidence-based findings with source URLs."
-                        ),
-                    }
-                ]
-            },
-            stream_mode=["updates", "custom"],
-            version="v2",
-        ):
-
-            chunk_type = chunk.get("type")
-            chunk_data = chunk.get("data")
-
-            if chunk_type == "custom":
-                writer({
-                    "event": "agent_progress",
-                    "data": chunk_data,
-                })
-
-            elif chunk_type == "updates":
-
-                if not isinstance(chunk_data, dict):
-                    continue
-
-                for node_name, node_update in chunk_data.items():
-
-                    if not isinstance(node_update, dict):
+            for attempt in (1, 2):
+                writer({**event_base, "event": "research_question_started", "status": "in_progress", "attempt": attempt})
+                active_tools = {}
+                answer = ""
+                try:
+                    async for chunk in deep_research_agent.astream(
+                        {"messages": [{"role": "user", "content": (
+                            f"Research topic: {plan['research_topic']}\n"
+                            f"Research objective: {plan['objective']}\n"
+                            f"Additional research task or question: {question}\n\n"
+                            "Investigate the request thoroughly in the context of the approved plan. Return evidence-based findings with source URLs."
+                        )}]},
+                        config={"configurable": {"thread_id": f"{run_id or uuid.uuid4().hex}_{question_id}_{attempt}", "user_id": user_id}},
+                        stream_mode=["updates", "custom", "messages"], version="v2",
+                    ):
+                        chunk_type, chunk_data = chunk.get("type"), chunk.get("data")
+                        if chunk_type == "custom":
+                            write_question_event({"event": "agent_progress", "data": chunk_data})
+                        elif chunk_type == "messages" and isinstance(chunk_data, (tuple, list)) and len(chunk_data) == 2:
+                            message_chunk, metadata = chunk_data
+                            metadata = metadata if isinstance(metadata, dict) else {}
+                            content = getattr(message_chunk, "content", "")
+                            agent_name = metadata.get("lc_agent_name")
+                            if (getattr(message_chunk, "type", None) == "AIMessageChunk"
+                                and metadata.get("langgraph_node") == "model"
+                                and agent_name in (None, "deep_research_agent")
+                                and isinstance(content, str) and content
+                                and not getattr(message_chunk, "tool_call_chunks", None)):
+                                write_question_event({
+                                    "event": "research_question_token",
+                                    "content": content,
+                                    "stream_id": getattr(message_chunk, "id", None) or metadata.get("langgraph_checkpoint_ns") or "model",
+                                    "attempt": attempt,
+                                })
+                        elif chunk_type == "updates" and isinstance(chunk_data, dict):
+                            for node_update in chunk_data.values():
+                                if not isinstance(node_update, dict):
+                                    continue
+                                messages = node_update.get("messages") or []
+                                if not isinstance(messages, list):
+                                    continue
+                                emit_tool_events(messages, write_question_event, active_tools)
+                                for message in messages:
+                                    if getattr(message, "type", None) == "ai" and not getattr(message, "tool_calls", None):
+                                        content = getattr(message, "content", "")
+                                        if isinstance(content, str) and content.strip():
+                                            answer = content
+                    if not answer.strip():
+                        raise EmptyResearchResult("The research agent returned no findings.")
+                    writer({**event_base, "event": "research_question_completed", "answer": answer, "status": "completed", "attempt": attempt})
+                    return {"question": question, "answer": answer, "_number": index}
+                except Exception as exc:
+                    logging.getLogger(__name__).exception("Research question %s failed on attempt %s", index, attempt)
+                    reason, retryable = describe_research_error(exc)
+                    if attempt == 1 and retryable:
+                        writer({**event_base, "event": "research_question_retrying", "message": reason, "status": "retrying", "attempt": attempt})
+                        await asyncio.sleep(1)
                         continue
+                    writer({**event_base, "event": "research_question_failed", "message": reason, "status": "error", "attempt": attempt})
+                    return {"question": question, "answer": "No verified findings are available for this research attempt.", "_number": index, "failed": True, "failure_reason": reason}
 
-                    messages = node_update.get("messages") or []
 
-                    if not isinstance(messages, list):
-                        continue
+    def schedule(item):
+        task = asyncio.create_task(investigate(item))
+        tasks.add(task)
 
-                    emit_tool_events(
-                        messages,
-                        writer,
-                        active_tools,
-                    )
+    for index, question in enumerate(questions, start=1):
+        schedule({"current_question": index, "question": question, "question_id": uuid.uuid4().hex})
 
-                    # Capture final AI answer
-                    for message in messages:
+    try:
+        while tasks:
+            done, _ = await asyncio.wait(tasks, timeout=0.5, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                tasks.remove(task)
+                findings.append(task.result())
+            if run_id:
+                added = await take_questions(run_id, close_if_empty=not tasks)
+                for item in added:
+                    questions.append(item["question"])
+                    schedule(item)
 
-                        if getattr(message, "type", None) != "ai":
-                            continue
+    finally:
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
-                        if getattr(message, "tool_calls", None):
-                            continue
-
-                        content = getattr(message, "content", "")
-
-                        if isinstance(content, str) and content.strip():
-                            answer = content
-
-        finding = {
-            "question": question,
-            "answer": answer,
-        }
-
-        findings.append(finding)
-
-        # Stream completed question and its findings
-        writer({
-            "event": "research_question_completed",
-            "current_question": index,
-            "total_questions": total_questions,
-            "question": question,
-            "answer": answer,
-            "status": "completed",
-        })
-
-    return {
-        "research_findings": findings,
-        "status": "research_completed",
-    }
+    findings.sort(key=lambda item: item.pop("_number"))
+    if not any(not item.get("failed") for item in findings):
+        raise ValueError("All research questions failed.")
+    return {"approved_plan": {**plan, "research_questions": questions}, "research_findings": findings, "status": "research_completed"}
 
 
 async def synthesis_node(
@@ -267,12 +310,18 @@ async def synthesis_node(
     if not research_findings:
         raise ValueError("No research findings available for synthesis.")
 
+    failed_findings = [finding for finding in research_findings if finding.get("failed")]
+    gap_notice = ""
+    if failed_findings:
+        gap_notice = "## Research gaps\n\nSome research attempts did not return verified findings:\n\n"
+        for finding in failed_findings:
+            question = str(finding.get("question", "")).replace("\n", " ").strip()
+            reason = str(finding.get("failure_reason", "Research failed.")).replace("\n", " ").strip()
+            gap_notice += f"- {question} — {reason}\n"
+        gap_notice += "\nRetry a failed topic in a new research request if further coverage is needed.\n\n"
+        writer({"event": "report_token", "content": gap_notice})
+
     print("\n[SYNTHESIS] Generating final research report...")
-    writer({
-        "event": "synthesis_completed",
-        "message": "Final research report generated successfully.",
-        "status": "completed",
-    })
     research_material = json.dumps(
         research_findings,
         indent=2,
@@ -298,6 +347,7 @@ async def synthesis_node(
        or unavailable information.
     9. Do not perform additional web searches.
     10. Use professional technical language.
+    11. Treat findings marked failed as missing evidence; never invent answers for them.
 
     Structure the report using these sections:
 
@@ -321,7 +371,7 @@ async def synthesis_node(
     enterprise technical decision-making.
     """
 
-    response = await model.ainvoke([
+    synthesis_messages = [
         {
             "role": "system",
             "content": synthesis_prompt,
@@ -335,14 +385,26 @@ async def synthesis_node(
                 f"{research_material}"
             ),
         },
-    ])
+    ]
 
-    final_report = response.content
+    report_parts = [gap_notice]
+    async for chunk in model.astream(synthesis_messages):
+        content = chunk.content
+        if isinstance(content, str) and content:
+            report_parts.append(content)
+            writer({"event": "report_token", "content": content})
 
-    if not isinstance(final_report, str) or not final_report.strip():
+    final_report = "".join(report_parts)
+
+    if not "".join(report_parts[1:]).strip():
         raise ValueError("Report synthesis returned an empty response.")
 
     print("[SYNTHESIS] Final report generated successfully.")
+    writer({
+        "event": "synthesis_completed",
+        "message": "Final research report generated successfully.",
+        "status": "completed",
+    })
 
     return {
         "final_report": final_report,

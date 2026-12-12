@@ -2,7 +2,9 @@
 """Chat orchestration service."""
 
 import json
+import re
 from uuid import uuid4
+from datetime import datetime, timezone
 from fastapi import Request
 import asyncio
 from fastapi import HTTPException, status
@@ -21,6 +23,18 @@ from db.database import (
     get_messages,
     verify_conversation_owner,
 )
+
+
+def encode_stream_event(event: dict) -> str:
+    """Encode an SSE event with server-side event timing for the UI trace."""
+    occurred_at = event.get("occurred_at") or datetime.now(timezone.utc).isoformat()
+    payload = {**event, "occurred_at": occurred_at}
+    if isinstance(payload.get("data"), dict):
+        payload["data"] = {
+            **payload["data"],
+            "occurred_at": payload["data"].get("occurred_at", occurred_at),
+        }
+    return f"data: {json.dumps(payload, default=str)}\n\n"
 
 
 async def prepare_chat_context(
@@ -133,6 +147,16 @@ async def create_chat_stream(
         f"data: {json.dumps({'type': 'thread_id', 'data': thread_id})}\n\n"
     )
 
+    yield encode_stream_event({"type": "status", "data": "Preparing conversation"})
+
+    # Greetings should remain ordinary chat even when Deep Research is selected.
+    if re.fullmatch(r"\s*(?:hi|hello|hey|hiya|good morning|good afternoon|good evening)[\s!?.]*", request.message, re.IGNORECASE):
+        await async_save_message(thread_id=thread_id, user_id=user_id, role="user", content=request.message, agent_name=None)
+        reply = "Hello! What would you like to explore?"
+        await async_save_message(thread_id=thread_id, user_id=user_id, role="assistant", content=reply, agent_name=None)
+        yield encode_stream_event({"type": "token", "data": reply})
+        return
+
     async with AsyncPostgresSaver.from_conn_string(
         POSTGRES_URI
     ) as checkpointer:
@@ -153,7 +177,13 @@ async def create_chat_stream(
 
             deep_thread_id = f"{thread_id}_deep_research"
 
-            result = await deep_research_workflow.ainvoke(
+            workflow_config = {
+                "configurable": {
+                    "thread_id": deep_thread_id,
+                }
+            }
+
+            async for chunk in deep_research_workflow.astream(
                 {
                     "query": request.message,
                     "plan": None,
@@ -162,27 +192,27 @@ async def create_chat_stream(
                     "final_report": None,
                     "status": "pending",
                 },
-                config={
-                    "configurable": {
-                        "thread_id": deep_thread_id,
-                    }
-                },
-            )
+                config=workflow_config,
+                stream_mode=["updates", "custom"],
+                version="v2",
+            ):
+                if chunk.get("type") == "custom":
+                    yield encode_stream_event({
+                        "type": "deep_research_progress",
+                        "data": chunk.get("data"),
+                    })
 
-            interrupts = result.get("__interrupt__", [])
-
-            if interrupts:
-                interrupt_data = interrupts[0].value
-
+            final_state = await deep_research_workflow.aget_state(workflow_config)
+            if final_state.values.get("status") == "awaiting_approval":
                 plan_event = {
                     "type": "deep_research_plan",
                     "data": {
                         "workflow_thread_id": deep_thread_id,
-                        **interrupt_data,
+                        "plan": final_state.values.get("plan"),
                     },
                 }
 
-                yield f"data: {json.dumps(plan_event, default=str)}\n\n"
+                yield encode_stream_event(plan_event)
                 return
 
             raise RuntimeError(
@@ -201,6 +231,16 @@ async def create_chat_stream(
         activity_events = []
         retrieved_sources = []
 
+        coordinator_started = {
+            "event_type": "agent_start",
+            "agent": "supervisor_agent",
+            "message": "Routing the request",
+            "task": request.message,
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+        }
+        activity_events.append(coordinator_started)
+        yield encode_stream_event({"type": "progress", "data": coordinator_started})
+
         try:
             async for event in stream_supervisor_agent(
                 supervisor_agent,
@@ -209,7 +249,12 @@ async def create_chat_stream(
                 user_id,
             ):
                 if event["type"] == "progress":
-                    activity_events.append(event["data"])
+                    activity_event = {
+                        **event["data"],
+                        "occurred_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    event = {**event, "data": activity_event}
+                    activity_events.append(activity_event)
 
                 elif event["type"] == "sources":
                     source_event = event["data"]
@@ -227,7 +272,16 @@ async def create_chat_stream(
                     final_answer += token
                     print(token, end="", flush=True)
 
-                yield f"data: {json.dumps(event, default=str)}\n\n"
+                yield encode_stream_event(event)
+
+            coordinator_completed = {
+                "event_type": "agent_complete",
+                "agent": "supervisor_agent",
+                "message": "Answer ready",
+                "occurred_at": datetime.now(timezone.utc).isoformat(),
+            }
+            activity_events.append(coordinator_completed)
+            yield encode_stream_event({"type": "progress", "data": coordinator_completed})
 
         except asyncio.CancelledError:
             print("[CHAT STREAM] Cancellation received!")

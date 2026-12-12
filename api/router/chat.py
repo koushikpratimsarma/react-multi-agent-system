@@ -1,6 +1,7 @@
 
 """Chat routes."""
 import json
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 
 from fastapi import HTTPException, status
@@ -10,13 +11,16 @@ from typing import Any
 from langgraph.types import Command
 from agents.deep_research.workflow import create_deep_research_workflow
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from api.schemas.chat import ChatRequest, ChatResponse, ResearchApprovalRequest
+from api.schemas.chat import ChatRequest, ChatResponse, ResearchApprovalRequest, ResearchSteeringRequest
+from agents.deep_research.run_queue import start_run, add_question, finish_run
+from agents.deep_research.planner import ResearchPlan
+from pydantic import ValidationError
 from api.service.chat import (
     create_chat_response,
     create_chat_stream,
     prepare_chat_context,
 )
-from db.database import POSTGRES_URI, verify_conversation_owner
+from db.database import POSTGRES_URI, verify_conversation_owner, async_save_message
 from auth.dependencies import get_current_user
 from auth.schemas import UserOut
 
@@ -63,6 +67,19 @@ async def chat_stream(
         },
     )
 
+@router.post("/deep-research/steer")
+async def steer_deep_research(request: ResearchSteeringRequest, current_user: UserOut = Depends(get_current_user)):
+    if not await verify_conversation_owner(thread_id=request.thread_id, user_id=current_user.id):
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=422, detail="Enter a research question.")
+    try:
+        return await add_question(request.thread_id, request.run_id, question)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.post("/deep-research/approve")
 async def approve_deep_research(
     request: ResearchApprovalRequest,
@@ -87,6 +104,12 @@ async def approve_deep_research(
             detail="A research plan is required for approval.",
         )
 
+    if request.approved:
+        try:
+            request.plan = ResearchPlan.model_validate(request.plan).model_dump()
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail="Invalid research plan.") from exc
+
     # 3. Derive workflow thread ID on the server.
     deep_thread_id = f"{request.thread_id}_deep_research"
 
@@ -98,11 +121,20 @@ async def approve_deep_research(
         resume_data["plan"] = request.plan
 
     async def approval_stream():
+        run_id = None
+        activity_events = []
+        retrieved_sources = []
+        try:
+            if request.approved:
+                run_id = await start_run(request.thread_id, len(request.plan["research_questions"]))
+        except Exception:
+            yield f"data: {json.dumps({'type': 'error', 'data': {'message': 'Could not start research.'}})}\n\n"
+            return
 
         yield (
             f"data: {json.dumps({
                 'type': 'deep_research_started',
-                'data': {'approved': request.approved},
+                'data': {'approved': request.approved, 'run_id': run_id},
             })}\n\n"
         )
 
@@ -120,6 +152,8 @@ async def approve_deep_research(
                 config = {
                     "configurable": {
                         "thread_id": deep_thread_id,
+                        "run_id": run_id,
+                        "user_id": current_user.id,
                     }
                 }
 
@@ -139,6 +173,15 @@ async def approve_deep_research(
                         }
 
                     elif chunk_type == "custom":
+                        if isinstance(chunk_data, dict):
+                            chunk_data = {**chunk_data, "occurred_at": datetime.now(timezone.utc).isoformat()}
+                        if isinstance(chunk_data, dict) and chunk_data.get("event") not in ("report_token", "research_question_token"):
+                            activity_events.append(chunk_data)
+                            source_event = chunk_data.get("data")
+                            if chunk_data.get("event") == "agent_progress" and isinstance(source_event, dict) and source_event.get("event_type") == "source":
+                                url = source_event.get("source", {}).get("url")
+                                if url and not any(item.get("source", {}).get("url") == url for item in retrieved_sources):
+                                    retrieved_sources.append(source_event)
                         event = {
                             "type": "deep_research_progress",
                             "data": chunk_data,
@@ -166,11 +209,27 @@ async def approve_deep_research(
                     },
                 }
 
+                if values.get("status") == "completed" and values.get("final_report"):
+                    await async_save_message(
+                        thread_id=request.thread_id,
+                        user_id=current_user.id,
+                        role="assistant",
+                        content=values["final_report"],
+                        agent_name="deep_research_report",
+                        activity=activity_events,
+                        sources=retrieved_sources,
+                    )
+                if run_id:
+                    await finish_run(run_id, "completed" if values.get("status") == "completed" else "failed")
                 yield (
                     f"data: {json.dumps(completion_event, default=str)}\n\n"
                 )
 
-        except Exception as exc:
+        except BaseException as exc:
+            if run_id:
+                await finish_run(run_id, "failed")
+            if not isinstance(exc, Exception):
+                raise
             print(f"[DEEP RESEARCH APPROVAL ERROR] {exc}")
 
             error_event = {

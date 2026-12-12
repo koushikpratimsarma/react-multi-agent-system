@@ -70,6 +70,26 @@ def init_db():
                 """
             )
 
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS research_runs (
+                    run_id TEXT PRIMARY KEY,
+                    thread_id TEXT NOT NULL REFERENCES conversations(thread_id) ON DELETE CASCADE,
+                    phase TEXT NOT NULL,
+                    question_count INTEGER NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                )
+            """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS research_run_questions (
+                    question_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL REFERENCES research_runs(run_id) ON DELETE CASCADE,
+                    question_number INTEGER NOT NULL,
+                    question TEXT NOT NULL,
+                    claimed BOOLEAN NOT NULL DEFAULT FALSE
+                )
+            """)
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_research_runs_thread ON research_runs(thread_id, created_at DESC)")
+
         conn.commit()
 
 async def create_conversation(

@@ -11,6 +11,11 @@ class ResearchApprovalRequest(BaseModel):
     approved: bool
     plan: dict[str, Any] | None = None
 
+class ResearchSteeringRequest(BaseModel):
+    thread_id: str
+    run_id: str
+    question: str = Field(min_length=1, max_length=2000)
+
 class ToolCall(BaseModel):
     """Represents a tool that was called"""
     tool_name: str
