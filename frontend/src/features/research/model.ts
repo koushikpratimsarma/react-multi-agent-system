@@ -136,10 +136,10 @@ export function runReducer(state: RunState, event: RunEvent): RunState {
   return { ...apply(state, event), events, seen }
 }
 export function reduceBatch(state: RunState, events: RunEvent[]) { return events.reduce(runReducer, state) }
-export function resolveSource(state: RunState, reference: string): Source | undefined {
+export function resolveSource(state: Pick<RunState, 'sources' | 'aliases'>, reference: string): Source | undefined {
   return state.sources[reference] ?? state.sources[state.aliases[reference] ?? state.aliases[canonicalUrl(reference)]]
 }
-export function sourceNumber(state: RunState, source: Source): number {
+export function sourceNumber(state: Pick<RunState, 'sources' | 'aliases' | 'sourceOrder' | 'citations'>, source: Source): number {
   const explicit = Object.values(state.citations).find(c => resolveSource(state, c.sourceId)?.id === source.id)
   if (explicit) return explicit.number
   const reserved = new Set(Object.keys(state.citations).map(Number))

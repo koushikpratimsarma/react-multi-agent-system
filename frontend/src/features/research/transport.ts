@@ -30,7 +30,7 @@ export async function readSSE(response: Response, onEvent: (value: unknown, sseI
     while (true) {
       signal.throwIfAborted()
       const { value, done } = await reader.read()
-      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n')
+      buffer = (buffer + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n')
       if (buffer.length > 4 * 1024 * 1024) throw new Error('A research event exceeded the safe stream size.')
       let boundary = buffer.indexOf('\n\n')
       while (boundary >= 0) { block(buffer.slice(0, boundary)); buffer = buffer.slice(boundary + 2); boundary = buffer.indexOf('\n\n') }
@@ -47,8 +47,8 @@ export function createEventFactory(runId: string, initial = 0) {
   let seq = initial
   return (data: EventInput): RunEvent => eventSchema.parse({ id: runId + ':local:' + ++seq, runId, seq, at: Date.now(), ...data })
 }
-export function createAdapter(runId: string, emit: (event: RunEvent) => void, initial = 0) {
-  const make = createEventFactory(runId, initial)
+export function createAdapter(runId: string, emit: (event: RunEvent) => void, initial = 0, factory?: (data: EventInput) => RunEvent) {
+  const make = factory ?? createEventFactory(runId, initial)
   const queues = new Map<string, string[]>(), active = new Map<string, { name: string; scope: string; closed: boolean }>()
   const outerIds = new Map<string, string>(), failed = new Set<string>()
   let callSequence = 0, reportStarted = false

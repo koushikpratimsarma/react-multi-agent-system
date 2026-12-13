@@ -45,7 +45,7 @@ function saveMarkdown(text: string) {
 }
 type ReportData = Pick<RunState, 'report' | 'sources' | 'sourceOrder' | 'aliases' | 'citations'>
 const MarkdownBody = memo(function MarkdownBody({ data, onSource }: { data: ReportData; onSource: (id: string) => void }) {
-  const state = data as RunState
+  const state = data
   return <div className="report-content"><ReactMarkdown remarkPlugins={[remarkGfm, remarkCitations]} rehypePlugins={[rehypeSanitize]} skipHtml components={{
     a: ({ href, children }) => {
       const reference = href?.match(/^#research-citation-(\d+)$/)
