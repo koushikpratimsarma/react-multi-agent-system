@@ -1,8 +1,0 @@
-import { BookOpen, PanelLeftClose, Plus, Search, Sparkles } from 'lucide-react'
-export function Shell() {
-  return <div className="research-shell">
-    <aside className="session-pane"><div className="brand"><span className="brand-symbol"><Sparkles size={19}/></span> Research <button className="icon-button" aria-label="Collapse sessions"><PanelLeftClose size={17}/></button></div><button className="primary"><Plus size={16}/> New research</button><label className="search-field"><Search size={16}/><input placeholder="Search sessions" aria-label="Search sessions"/></label><p className="eyebrow">YOUR WORKSPACE</p><p className="muted">Your research sessions will appear here.</p><div className="sidebar-footer"><BookOpen size={16}/> Every finding, traceable.</div></aside>
-    <main className="run-pane"><header className="workspace-bar"><span>Workspace <span className="muted">/</span> Deep research</span><span className="badge">Research workspace</span></header><div className="run-scroll"><div className="empty-state"><span className="hero-symbol"><Sparkles size={28}/></span><p className="eyebrow">A LITTLE CURIOSITY. A CLEARER PICTURE.</p><h1>Go deeper.<br/>See the whole story.</h1><p>Follow every search, inspect the evidence,<br/>and get a report you can trace back to its sources.</p><div className="skeleton"/><div className="skeleton short"/></div></div></main>
-    <aside className="inspector-pane"><div className="panel-header"><BookOpen size={17}/><strong>Sources & evidence</strong></div><div className="panel-empty"><Search size={24}/><h3>Evidence starts here</h3><p>Sources appear as the agent discovers them. Select a citation to inspect its evidence.</p></div></aside>
-  </div>
-}
