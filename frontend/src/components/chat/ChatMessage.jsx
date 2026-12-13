@@ -74,7 +74,9 @@ function ChatMessage({ msg, onResearchApproval, onResearchSteering, isStreaming 
             {/* Thinking Indicator */}
             {!msg.content &&
               !msg.researchPlan &&
-              !msg.finalReport && (
+              !msg.finalReport &&
+              !msg.activity?.length &&
+              !msg.researchProgress?.length && (
                 <div className="initial-status flex items-center gap-3 px-1 py-3 text-sm text-gray-500" role="status" aria-live="polite">
                   <span className="live-shimmer h-2 w-2 rounded-full" />
                   {msg.researchStatus === 'planning' ? 'Building the research plan' : msg.activity?.length ? 'Preparing your answer' : (msg.streamPhase || 'Connecting to research')}{isStreaming ? ` · ${elapsedSeconds}s` : ''}
@@ -94,7 +96,7 @@ function ChatMessage({ msg, onResearchApproval, onResearchSteering, isStreaming 
             )}
 
             {/* Retrieved Sources */}
-            {msg.sources?.length > 0 && (
+            {msg.sources?.length > 0 && !msg.activity?.length && !msg.researchProgress?.length && (
               <SourcesPanel sources={msg.sources} />
             )}
 

@@ -21,6 +21,7 @@ function useChat({
   const selectedChatRef = useRef(currentChatId)
   useEffect(() => { selectedChatRef.current = currentChatId }, [currentChatId])
   const controllersRef = useRef(new Map())
+  const messageSequenceRef = useRef(0)
   const isTyping = Boolean(activeStreams[currentChatId])
   const activeMessage = chats.find((chat) => chat.id === currentChatId)?.messages.find((item) => item.id === activeStreams[currentChatId])
   const canSteer = Boolean(activeMessage?.researchStatus === 'researching' && activeMessage.researchRunId && !activeMessage.researchProgress?.some((event) => event.event === 'synthesis_started'))
@@ -285,12 +286,13 @@ function useChat({
     }
 
     const chatId = currentChatId
-    const assistantMessageId = Date.now() + 1
+    const messageKey = `${Date.now()}-${++messageSequenceRef.current}`
+    const assistantMessageId = `${messageKey}-assistant`
     const controller = beginStream(chatId, assistantMessageId)
     if (!controller) return
 
     const newMessage = {
-      id: Date.now(),
+      id: `${messageKey}-user`,
       role: 'user',
       content: trimmedMessage,
     }
@@ -367,6 +369,17 @@ function useChat({
           if (event.type === 'status') {
             setChats((previousChats) => previousChats.map((item) => item.id === chatId ? { ...item, messages: item.messages.map((msg) => msg.id === assistantMessageId ? { ...msg, streamPhase: event.data } : msg) } : item))
           }
+          if (event.type === 'error') {
+            flushTokenText()
+            const errorMessage = event.data?.message || 'Could not complete this request. Please try again.'
+            setChats((previousChats) => previousChats.map((item) => item.id !== chatId ? item : {
+              ...item,
+              messages: item.messages.map((msg) => msg.id !== assistantMessageId ? msg : {
+                ...msg, content: errorMessage, researchStatus: 'error', researchError: errorMessage,
+              }),
+            }))
+            return
+          }
           // 1. Receive conversation thread ID
           if (event.type === 'thread_id') {
             setChats((previousChats) =>
@@ -412,7 +425,7 @@ function useChat({
                         msg.id === assistantMessageId
                           ? {
                               ...msg,
-                              researchStatus: 'planning',
+                              researchStatus: event.data?.event === 'planning_failed' ? 'error' : 'planning',
                               researchProgress: [
                                 ...(msg.researchProgress || []),
                                 event.data,
@@ -524,6 +537,8 @@ function useChat({
                     msg.id === assistantMessageId
                       ? {
                           ...msg,
+                          content: msg.content || 'Response stopped.',
+                          researchStatus: msg.researchStatus === 'planning' ? 'stopped' : msg.researchStatus,
                           activity: [
                             ...(msg.activity || []),
                             { event_type: 'agent_complete', agent: 'supervisor_agent', message: 'Stopped by you', receivedAt: Date.now() },
@@ -551,6 +566,8 @@ function useChat({
                         ...msg,
                         content:
                         'Sorry, something went wrong. Please try again.',
+                        researchStatus: 'error',
+                        researchError: error.message,
                         activity: [
                           ...(msg.activity || []),
                           { event_type: 'agent_error', agent: 'supervisor_agent', message: 'Request failed', receivedAt: Date.now() },

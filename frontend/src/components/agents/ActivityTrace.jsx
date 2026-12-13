@@ -1,222 +1,149 @@
-import { useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Search } from 'lucide-react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { ArrowUpRight, Check, ChevronDown, CircleAlert, Clock3, FileText, Globe, LoaderCircle, Search, Square } from 'lucide-react'
+import MarkdownRenderer from '../markdown/MarkdownRenderer'
+import SourcesPanel from './SourcesPanel'
+import { buildSteps, formatDuration, getRunDuration, getRunState, getSources, researchEvents } from './activityModel'
 
-const agents = {
-  arxiv_agent: 'Academic search',
-  deep_research_agent: 'Deep research',
-  news_agent: 'News search',
-  research_agent: 'Research',
-  supervisor_agent: 'Coordinator',
-  web_agent: 'Web agent',
-  synthesis_agent: 'Report synthesis',
+const statusLabels = { complete: 'Done', failed: 'Failed', stopped: 'Stopped', running: 'Working', retrying: 'Retrying' }
+
+function StepIcon({ step, live }) {
+  if (step.state === 'failed') return <CircleAlert size={14} />
+  if (step.state === 'complete') return <Check size={14} />
+  if (step.state === 'stopped' || !live) return <Square size={12} />
+  return <LoaderCircle size={14} className="animate-spin" />
 }
 
-const tools = {
-  arxiv_search: 'Search academic papers',
-  exa_news_search: 'Search recent news',
-  tavily_web_search: 'Search web sources',
-  crawl_html_page: 'Read source page',
-  extract_pdf_text: 'Read PDF',
+function StepDetails({ step }) {
+  const input = step.input
+  const request = typeof input === 'string' ? input : input?.query || input?.url
+  const parameters = input && typeof input === 'object' && Object.keys(input).some((key) => !['query', 'url'].includes(key))
+  if (!request && !parameters && !step.result && !step.detail) return null
+  return <details className="research-step-details">
+    <summary>View {step.kind === 'agent' ? 'task and notes' : 'details'}<ChevronDown size={12} aria-hidden="true" /></summary>
+    <div className="research-step-detail-body">
+      {request && <div className="research-step-section"><span className="research-detail-label">{step.kind === 'agent' ? 'Assigned task' : 'Request'}</span><p className="research-step-request">{request}</p></div>}
+      {step.detail && step.state === 'failed' && <p className="research-step-error" role="status">{step.detail}</p>}
+      {parameters && <details className="research-parameters"><summary>Parameters</summary><pre>{JSON.stringify(input, null, 2)}</pre></details>}
+      {step.result && <div className="research-step-section">
+        <span className="research-detail-label">{step.kind === 'agent' ? 'Research notes' : 'Tool output excerpt'}</span>
+        <div className="research-step-output">
+          {typeof step.result === 'string' ? <MarkdownRenderer content={step.result} /> : <pre>{JSON.stringify(step.result, null, 2)}</pre>}
+        </div>
+      </div>}
+    </div>
+  </details>
 }
 
-const toMillis = (value) => {
-  if (!value) return null
-  const millis = typeof value === 'number' ? value : Date.parse(value)
-  return Number.isFinite(millis) ? millis : null
-}
-
-function formatDuration(milliseconds) {
-  if (milliseconds == null || milliseconds < 0) return ''
-  if (milliseconds < 1000) return `${milliseconds} ms`
-  return `${(milliseconds / 1000).toFixed(1)} s`
-}
-
-function buildSteps(activity) {
-  const steps = []
-  const runningAgents = new Map()
-  const runningTools = new Map()
-
-  activity.forEach((event) => {
-    const at = toMillis(event.occurred_at || event.receivedAt || event.timestamp)
-    const agent = event.agent || 'research_agent'
-    const agentName = event.display_name || agents[agent] || agent.replace(/_agent$/, '').replaceAll('_', ' ')
-    const agentKey = event.instance_id || agent
-
-    if (event.event_type === 'agent_retry') {
-      const step = (runningAgents.get(agentKey) || []).at(-1)
-      if (step) { step.state = 'retrying'; step.detail = event.message || 'Retrying' }
-      return
-    }
-
-    if (event.event_type === 'agent_start') {
-      const previous = (runningAgents.get(agentKey) || []).at(-1)
-      if (previous?.state === 'retrying') { previous.state = 'running'; previous.detail = 'Retrying'; return }
-      const step = {
-        id: `agent-${agent}-${steps.length}`,
-        kind: 'agent',
-        title: agentName,
-        detail: agent === 'supervisor_agent' ? 'Selecting a research path' : 'Started',
-        state: 'running',
-        startedAt: at,
-        input: event.task,
-      }
-      steps.push(step)
-      const stack = runningAgents.get(agentKey) || []
-      stack.push(step)
-      runningAgents.set(agentKey, stack)
-      return
-    }
-
-    if (event.event_type === 'agent_complete' || event.event_type === 'agent_error') {
-      const stack = runningAgents.get(agentKey) || []
-      let step = stack.pop()
-      if (!step && event.event_type === 'agent_error') {
-        step = {
-          id: `agent-${agent}-${steps.length}`,
-          kind: 'agent',
-          title: agentName,
-          state: 'failed',
-          startedAt: at,
-        }
-        steps.push(step)
-      }
-      if (step) {
-        step.state = event.event_type === 'agent_error' ? 'failed' : 'complete'
-        step.detail = step.state === 'failed' ? (event.message || 'Failed') : (event.message || 'Complete')
-        step.completedAt = at
-        step.result = event.result || ''
-      }
-      return
-    }
-
-    if (!['tool_start', 'tool_progress', 'tool_complete', 'tool_error'].includes(event.event_type)) return
-
-    const toolName = event.tool || 'research_tool'
-    const key = `${agentKey}:${event.tool_call_id || toolName}`
-    const stack = runningTools.get(key) || []
-    let step = stack[stack.length - 1]
-
-    if (event.event_type === 'tool_start' || !step || step.state !== 'running') {
-      step = {
-        id: `tool-${key}-${steps.length}`,
-        kind: 'tool',
-        title: tools[toolName] || `Run ${toolName.replaceAll('_', ' ')}`,
-        agent: agentName,
-        input: event.input || event.tool_input,
-        detail: event.message || '',
-        state: 'running',
-        startedAt: at,
-      }
-      steps.push(step)
-      stack.push(step)
-      runningTools.set(key, stack)
-    } else if (event.event_type === 'tool_progress') {
-      step.detail = event.message || step.detail
-    }
-
-    if (event.event_type === 'tool_complete' || event.event_type === 'tool_error') {
-      step.state = event.event_type === 'tool_error' ? 'failed' : 'complete'
-      step.completedAt = at
-      step.result = event.result_summary || ''
-      step.detail = step.state === 'failed'
-        ? (event.message || 'Failed')
-        : event.result_count == null
-          ? 'Complete'
-          : `${event.result_count} results`
-      stack.pop()
-    }
-  })
-
-  return steps
+function ToolStep({ step, live }) {
+  const query = typeof step.input === 'string' ? step.input : step.input?.query || step.input?.url
+  const duration = step.startedAt != null && step.completedAt != null ? formatDuration(step.completedAt - step.startedAt) : ''
+  const label = !live && ['running', 'retrying'].includes(step.state) ? 'Interrupted' : statusLabels[step.state]
+  const Icon = /search/.test(step.tool) ? Search : FileText
+  return <li className={`research-tool ${step.state}`}>
+    <span className="research-tool-icon"><Icon size={13} aria-hidden="true" /></span>
+    <div className="research-tool-body">
+      <div className="research-tool-top"><span>{step.title}</span>
+        <span className="research-tool-meta">
+          {step.resultCount != null && step.state === 'complete' ? `${step.resultCount} results` : label}
+          {duration && <><span aria-hidden="true">·</span><span>{duration}</span></>}
+        </span>
+      </div>
+      {query && <p className="research-tool-query" title={query}>{query}</p>}
+      <StepDetails step={step} />
+    </div>
+  </li>
 }
 
 function ActivityTrace({ activity = [], researchProgress = [], sources = [], isStreaming = false }) {
-  const [expanded, setExpanded] = useState(false)
-  const steps = useMemo(() => {
-    const researchEvents = researchProgress.flatMap((item) => {
-      const common = { occurred_at: item.occurred_at || item.timestamp, agent: 'deep_research_agent', instance_id: item.question_id, tool_call_id: item.tool_call_id }
-      if (item.event === 'planning_started') return [{ ...common, event_type: 'agent_start', task: 'Create a research plan' }]
-      if (item.event === 'planning_completed') return [{ ...common, event_type: 'agent_complete' }]
-      if (item.event === 'research_question_started') return [{ ...common, event_type: 'agent_start', agent: 'research_agent', display_name: `Research agent · Q${item.current_question}`, task: item.question }]
-      if (item.event === 'research_question_retrying') return [{ ...common, event_type: 'agent_retry', agent: 'research_agent', message: item.message }]
-      if (item.event === 'research_question_completed' || item.event === 'research_question_failed') return [{ ...common, event_type: item.event === 'research_question_failed' ? 'agent_error' : 'agent_complete', agent: 'research_agent', result: item.answer, message: item.message }]
-      if (item.event === 'tool_started') return [{ ...common, event_type: 'tool_start', display_name: `Question ${item.current_question}`, tool: item.tool_name, input: item.tool_input }]
-      if (item.event === 'tool_completed') return [{ ...common, event_type: item.status === 'error' ? 'tool_error' : 'tool_complete', display_name: `Question ${item.current_question}`, tool: item.tool_name, result_summary: item.result_summary }]
-      if (item.event === 'synthesis_started') return [{ ...common, event_type: 'agent_start', agent: 'synthesis_agent', task: 'Write the final report' }]
-      if (item.event === 'synthesis_completed') return [{ ...common, event_type: 'agent_complete', agent: 'synthesis_agent' }]
-      return []
-    })
-    return buildSteps([...activity, ...researchEvents])
-  }, [activity, researchProgress])
-  if (!steps.length) return null
+  const [expanded, setExpanded] = useState(null)
+  const [tab, setTab] = useState('activity')
+  const [now, setNow] = useState(Date.now)
+  const id = useId()
+  function handleTabKey(event) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    const next = event.key === 'Home' ? 'activity' : event.key === 'End' ? 'sources' : tab === 'activity' ? 'sources' : 'activity'
+    setTab(next)
+    document.getElementById(`${id}-${next}-tab`)?.focus()
+  }
+  useEffect(() => {
+    if (!isStreaming) return undefined
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [isStreaming])
+  const steps = useMemo(() => buildSteps([...activity, ...researchEvents(researchProgress)]), [activity, researchProgress])
+  const records = useMemo(() => getSources(sources), [sources])
+  if (!steps.length) return <SourcesPanel sources={sources} />
 
-  const currentStep = [...steps].reverse().find((step) => step.state === 'running' || step.state === 'retrying')
-  const completed = steps.filter((step) => step.state === 'complete').length
-  const failed = steps.filter((step) => step.state === 'failed').length
-  const stopped = activity.some((event) => event.message === 'Stopped by you')
-  const visible = expanded ? steps : steps.slice(-5)
-  const summary = currentStep && isStreaming
-    ? currentStep.kind === 'agent' && currentStep.title === 'Coordinator' && steps.some((step) => step.kind !== 'agent' && step.state === 'complete')
-      ? 'Coordinating findings'
-      : currentStep.title
-    : isStreaming
-      ? 'Finishing response'
-      : failed
-        ? `${failed} step${failed === 1 ? '' : 's'} failed`
-        : stopped || currentStep
-          ? 'Stopped'
-          : 'Research complete'
+  const state = getRunState(steps, isStreaming)
+  const open = expanded ?? isStreaming
+  const agentSteps = steps.filter((step) => step.kind === 'agent')
+  const toolSteps = steps.filter((step) => step.kind === 'tool')
+  const agentIds = new Set(agentSteps.map((step) => step.id))
+  const ungrouped = toolSteps.filter((step) => !agentIds.has(step.parentId))
+  const searchCount = toolSteps.filter((step) => /search/.test(step.tool)).length
+  const readCount = toolSteps.filter((step) => ['crawl_html_page', 'extract_pdf_text'].includes(step.tool)).length
+  const current = [...steps].reverse().find((step) => ['running', 'retrying'].includes(step.state) && step.agent !== 'supervisor_agent')
+  const title = state === 'running' ? current?.title || 'Researching'
+    : state === 'failed' ? 'Research needs attention'
+      : state === 'stopped' ? 'Research stopped' : 'Research complete'
+  const metrics = [
+    searchCount ? `${searchCount} search${searchCount === 1 ? '' : 'es'}` : '',
+    readCount ? `${readCount} document${readCount === 1 ? '' : 's'} opened` : '',
+    records.length ? `${records.length} source${records.length === 1 ? '' : 's'} found` : '',
+  ].filter(Boolean)
+  const duration = formatDuration(getRunDuration(steps, isStreaming, now))
+  const domains = [...new Set(records.map((source) => source.domain))]
+  const HeaderIcon = state === 'running' ? LoaderCircle : state === 'failed' ? CircleAlert : state === 'stopped' ? Square : Check
 
-  return (
-    <section className="activity-trace" aria-label="Research activity">
-      <header className="activity-trace-header">
-        <span className="activity-trace-icon"><Search size={15} /></span>
-        <div className="activity-trace-summary">
-          <span className="activity-trace-title">Research activity</span>
-          <span className="activity-trace-current" aria-live="polite">{summary}</span>
-        </div>
-        <div className="activity-trace-metrics">
-          {sources.length > 0 && <span>{sources.length} source{sources.length === 1 ? '' : 's'}</span>}
+  return <section className={`research-activity ${state}`} aria-label="Research activity">
+    <button type="button" className="research-activity-toggle" aria-expanded={open} aria-controls={`${id}-content`} onClick={() => setExpanded(!open)}>
+      <span className="research-activity-status"><HeaderIcon size={16} className={state === 'running' ? 'animate-spin' : ''} aria-hidden="true" /></span>
+      <span className="research-activity-heading"><span className="research-activity-title" role="status">{title}</span>
+        <span className="research-activity-subtitle">{metrics.length ? metrics.join(' · ') : state === 'running' ? 'Gathering information for your answer' : 'View the work behind this response'}</span>
+      </span>
+      <span className="research-activity-right">{duration && <span className="research-activity-duration" title="Elapsed time; concurrent work is not added together"><Clock3 size={12} aria-hidden="true" />{duration}</span>}
+        <span className="research-activity-view">{open ? 'Hide' : 'View activity'}</span>
+        <ChevronDown size={15} className={open ? 'is-open' : ''} aria-hidden="true" />
+      </span>
+    </button>
 
-          <span className={`activity-trace-indicator ${isStreaming ? 'running' : ''}`}>
-            {isStreaming ? <><LoaderCircle size={13} className="animate-spin" /> Live</> : <><Check size={13} /> {completed} steps</>}
-          </span>
-        </div>
-      </header>
+    {!open && domains.length > 0 && <div className="research-domain-strip">
+      <Globe size={12} aria-hidden="true" />
+      {domains.slice(0, 3).map((domain) => <span key={domain}>{domain}</span>)}
+      <button type="button" onClick={() => { setTab('sources'); setExpanded(true) }}>
+        {domains.length > 3 ? `+${domains.length - 3} more` : 'View sources'}<ArrowUpRight size={11} aria-hidden="true" />
+      </button>
+    </div>}
 
-      <ol className="activity-trace-steps">
-        {visible.map((step) => {
-          const Icon = step.state === 'complete' ? Check : step.state === 'failed' ? CircleAlert : step.state === 'running' || step.state === 'retrying' ? LoaderCircle : Search
-          const duration = step.completedAt && step.startedAt
-            ? formatDuration(step.completedAt - step.startedAt)
-            : ''
-          return (
-            <li className={`activity-trace-step ${step.kind} ${step.state}`} key={step.id}>
-              <span className="activity-trace-step-icon"><Icon size={13} className={['running', 'retrying'].includes(step.state) && isStreaming ? 'animate-spin' : ''} /></span>
-              <details className="activity-trace-step-body">
-                <summary>
-                  <span className="activity-trace-step-name">{step.title}</span>
-                  {step.agent && <span className="activity-trace-step-agent">{step.agent}</span>}
-                  <span className="activity-trace-step-info">{step.state === 'running' && !isStreaming ? 'Interrupted' : step.detail}{duration && ` · ${duration}`}</span>
-                  {(step.input || step.result) && <ChevronDown size={13} />}
-                </summary>
-                {(step.input || step.result) && <div className="activity-trace-step-content">
-                  {step.input && <div><span>Input</span><pre>{typeof step.input === 'string' ? step.input : JSON.stringify(step.input, null, 2)}</pre></div>}
-                  {step.result && <div><span>{step.kind === 'tool' ? 'Result excerpt' : 'Agent result'}</span><pre>{typeof step.result === 'string' ? step.result : JSON.stringify(step.result, null, 2)}</pre></div>}
-                </div>}
-              </details>
+    {open && <div className="research-activity-content" id={`${id}-content`}>
+      <div className="research-activity-tabs" role="tablist" aria-label="Research details" onKeyDown={handleTabKey}>
+        <button type="button" id={`${id}-activity-tab`} role="tab" tabIndex={tab === 'activity' ? 0 : -1} aria-selected={tab === 'activity'} aria-controls={`${id}-activity`} onClick={() => setTab('activity')}>Activity<span>{steps.length}</span></button>
+        <button type="button" id={`${id}-sources-tab`} role="tab" tabIndex={tab === 'sources' ? 0 : -1} aria-selected={tab === 'sources'} aria-controls={`${id}-sources`} onClick={() => setTab('sources')}>Sources<span>{records.length}</span></button>
+      </div>
+      {tab === 'activity' ? <div role="tabpanel" id={`${id}-activity`} aria-labelledby={`${id}-activity-tab`} className="research-activity-timeline">
+        <ol className="research-agent-list">
+          {agentSteps.map((step) => {
+            const children = toolSteps.filter((tool) => tool.parentId === step.id)
+            const label = !isStreaming && ['running', 'retrying'].includes(step.state) ? 'Interrupted' : statusLabels[step.state]
+            const elapsed = step.startedAt != null && step.completedAt != null ? formatDuration(step.completedAt - step.startedAt) : ''
+            return <li className={`research-agent ${step.state}`} key={step.id}>
+              <span className="research-agent-marker"><StepIcon step={step} live={isStreaming} /></span>
+              <div className="research-agent-body">
+                <div className="research-agent-top"><span className="research-agent-name">{step.title}</span><span className="research-agent-meta">{label}{elapsed && <span title={step.agent === 'supervisor_agent' ? 'Total coordination time, including delegated work' : 'Elapsed time, including tool calls'}>{elapsed}{step.agent === 'supervisor_agent' ? ' total' : ''}</span>}</span></div>
+                <StepDetails step={step} />
+                {children.length > 0 && <ol className="research-tool-list">{children.map((tool) => <ToolStep key={tool.id} step={tool} live={isStreaming} />)}</ol>}
+              </div>
             </li>
-          )
-        })}
-      </ol>
-
-      {steps.length > 5 && (
-        <button className="activity-trace-toggle" type="button" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? <>Show recent steps <ChevronDown size={13} /></> : <>Show all {steps.length} steps <ChevronRight size={13} /></>}
-        </button>
-      )}
-    </section>
-  )
+          })}
+          {ungrouped.length > 0 && <li className="research-ungrouped"><ol className="research-tool-list">{ungrouped.map((step) => <ToolStep key={step.id} step={step} live={isStreaming} />)}</ol></li>}
+        </ol>
+      </div> : <div role="tabpanel" id={`${id}-sources`} aria-labelledby={`${id}-sources-tab`} className="research-activity-sources">
+        {records.length ? <SourcesPanel sources={sources} embedded /> : <p className="research-empty">Sources will appear here when a search returns links.</p>}
+      </div>}
+      <div className="research-activity-footnote">Activity shows recorded searches and tool results. Sources found may not all be cited in the answer.</div>
+    </div>}
+  </section>
 }
 
 export default ActivityTrace
