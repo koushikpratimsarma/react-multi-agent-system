@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import type { Root, RootContent, PhrasingContent } from 'mdast'
-import { FileText } from 'lucide-react'
+import { MessageSquareText } from 'lucide-react'
 import { CitationChip } from './Citation'
 import { CopyButton } from './primitives'
 import { canonicalUrl, resolveSource, sourceNumber, type RunState, type Source } from './model'
@@ -63,29 +63,23 @@ export function reportReferences(state: ReportData) {
   return [...entries.values()].sort((a, b) => a.number - b.number)
 }
 export function reportMarkdown(state: ReportData) {
-  const escape = (value: string) => value.replace(/[\[\]\\]/g, '\\$&').replace(/\s+/g, ' ')
-  return (
-    state.report +
-    '\n\n## Sources\n\n' +
-    reportReferences(state)
-      .map(({ number, source }) => {
-        if (!source) return '- [' + number + '] Source metadata unavailable.'
-        return (
-          '- [' +
-          number +
-          '] [' +
-          escape(source.title) +
-          '](<' +
-          source.url.replace(/>/g, '%3E') +
-          '>)\n\n[' +
-          number +
-          ']: ' +
-          source.url
-        )
-      })
-      .join('\n\n')
-  )
+  return state.report
 }
+export function splitResponse(text: string) {
+  const matches = [
+    ...text.matchAll(
+      /^(?:#{1,6}\s+|\*\*)(?:sources|references(?:\s+(?:and|&)\s+sources)?|citations)(?:\*\*)?\s*:?\s*$/gim,
+    ),
+  ]
+  const heading = matches.at(-1)
+  if (!heading || /^#{1,6}\s+\S/m.test(text.slice(heading.index + heading[0].length)))
+    return { body: text, sources: '' }
+  return {
+    body: text.slice(0, heading.index).trimEnd(),
+    sources: text.slice(heading.index + heading[0].length).trim(),
+  }
+}
+
 type ReportData = Pick<RunState, 'report' | 'sources' | 'sourceOrder' | 'aliases' | 'citations'>
 const MarkdownBody = memo(function MarkdownBody({
   data,
@@ -160,38 +154,20 @@ export default memo(function Report({
   chat?: boolean
   onSource: (id: string, citationNumber?: number) => void
 }) {
+  const sections = useMemo(() => splitResponse(state.report), [state.report])
   const data = useMemo(
     () => ({
-      report: state.report,
+      report: sections.body,
       sources: state.sources,
       sourceOrder: state.sourceOrder,
       aliases: state.aliases,
       citations: state.citations,
     }),
-    [state.report, state.sources, state.sourceOrder, state.aliases, state.citations],
+    [sections.body, state.sources, state.sourceOrder, state.aliases, state.citations],
   )
-  const markdown = useMemo(() => reportMarkdown(data), [data])
+  const markdown = state.report
   const references = useMemo(() => reportReferences(data), [data])
-  if (!state.report)
-    return (
-      <section className="report-placeholder">
-        <FileText size={20} />
-        <h2>
-          {chat
-            ? state.status === 'running'
-              ? 'Preparing your answer…'
-              : 'No answer text was received'
-            : ['completed', 'failed', 'cancelled'].includes(state.status)
-              ? 'No report text was received'
-              : 'Your report takes shape here'}
-        </h2>
-        <p>
-          {['completed', 'failed', 'cancelled'].includes(state.status)
-            ? 'Completed activity and any collected sources remain available for inspection.'
-            : 'The agent will write a report after collecting and comparing the evidence.'}
-        </p>
-      </section>
-    )
+  if (!state.report) return null
   const partial = state.status !== 'completed'
   return (
     <article
@@ -200,25 +176,37 @@ export default memo(function Report({
     >
       <div className="report-toolbar">
         <div className="section-title">
-          <FileText size={16} />
-          <h2>{chat ? 'Assistant' : partial ? 'Report in progress' : 'Research report'}</h2>
+          <MessageSquareText size={16} />
+          <span className="assistant-label">Assistant</span>
         </div>
         <div className="report-actions">
-          <CopyButton text={markdown} label="Copy Markdown" compact />
+          <CopyButton text={markdown} label="Copy response" compact />
         </div>
       </div>
-      {partial && !chat && (
-        <div className="report-partial">
-          {state.status === 'running'
-            ? 'Writing from the evidence collected so far.'
-            : 'Partial report · received content has been preserved.'}
-        </div>
+      {partial && ['failed', 'cancelled'].includes(state.status) && (
+        <p className="muted">Partial response</p>
       )}
       <MarkdownBody data={data} onSource={onSource} />
-      {(!chat || references.length > 0) && (
-        <section className="report-sources" aria-label="Report sources">
-          <h2>Sources</h2>
-          {!references.length ? (
+      {(references.length > 0 || sections.sources) && (
+        <details className="report-sources" aria-label="Report sources">
+          <summary>Sources {references.length > 0 && <span>{references.length}</span>}</summary>
+          {sections.sources && !references.some((reference) => reference.source) ? (
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeSanitize]}
+              skipHtml
+              components={{
+                a: ({ href, children }) => (
+                  <a href={href} target="_blank" rel="noopener noreferrer">
+                    {children}
+                  </a>
+                ),
+                img: () => null,
+              }}
+            >
+              {sections.sources}
+            </ReactMarkdown>
+          ) : !references.length ? (
             <p className="muted">
               No source metadata was returned. Treat unsupported claims with care.
             </p>
@@ -244,7 +232,7 @@ export default memo(function Report({
               ))}
             </ol>
           )}
-        </section>
+        </details>
       )}
     </article>
   )

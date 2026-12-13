@@ -12,10 +12,10 @@ import {
 import { ArrowDown, FlaskConical, Moon, PanelLeft, PanelRight, Sun } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { Sources } from './Sources'
-import { PhaseStepper, Timeline } from './Timeline'
+import { PhaseStepper } from './Timeline'
 import { ResearchPlan } from './ResearchControls'
 import { Composer } from './Composer'
-import { ChatActivity, ChatMetrics } from './ChatActivity'
+import { ChatActivity } from './ChatActivity'
 import { PastTurn } from './PastTurn'
 import { MobilePane, PaneBoundary } from './primitives'
 import { NewResearch } from './NewResearch'
@@ -69,7 +69,7 @@ export default function Workspace({
     ),
   )
   const [sidebarOpen, setSidebarOpen] = useState(true),
-    [sourcesOpen, setSourcesOpen] = useState(conversationMode === 'research')
+    [sourcesOpen, setSourcesOpen] = useState(false)
   const [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileSources, setMobileSources] = useState(false)
   const [tab, setTab] = useState<'sources' | 'activity'>('sources')
@@ -108,9 +108,9 @@ export default function Workspace({
     return () => clearInterval(timer)
   }, [active])
   useLayoutEffect(() => {
-    if (sticking.current && scroll.current && active)
+    if (sticking.current && scroll.current && state.status === 'running')
       scroll.current.scrollTop = scroll.current.scrollHeight
-  }, [state.events.length, active])
+  }, [state.events.length, state.status])
   const resetResearch = research.newResearch
   const newResearch = useCallback(() => {
     resetResearch()
@@ -175,7 +175,6 @@ export default function Workspace({
     })
     setQuery('')
   }
-  const tools = Object.values(state.tools)
   const clock = mock && state.events.length ? state.events[state.events.length - 1].at : now
   const elapsed =
     state.startedAt === undefined ? 0 : Math.max(0, (state.endedAt ?? clock) - state.startedAt)
@@ -192,6 +191,7 @@ export default function Workspace({
       setMobileSidebar(false)
     },
     onNew: newResearch,
+    onDelete: research.removeConversation,
     onCollapse: () => {
       setSidebarOpen(false)
       setMobileSidebar(false)
@@ -325,25 +325,7 @@ export default function Workspace({
                     onEvidence={onEvidence}
                   />
                 ))}
-                <RunHeader
-                  chat={!isResearch}
-                  state={state}
-                  title={research.sessions.find((s) => s.id === selectedId)?.title ?? ''}
-                  elapsed={elapsed}
-                  active={active}
-                  onCancel={() => research.cancel(selectedId)}
-                  timeUnavailable={selectedId.startsWith('history:')}
-                />
-                <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-                  {state.status === 'running'
-                    ? state.phase +
-                      '. ' +
-                      tools.filter((t) => t.status === 'running').length +
-                      ' tools running. ' +
-                      state.sourceOrder.length +
-                      ' sources found.'
-                    : state.status.replaceAll('_', ' ')}
-                </div>
+                <RunHeader state={state} title={selectedSession?.title ?? ''} />
                 <RunNotices
                   chat={!isResearch}
                   state={state}
@@ -360,23 +342,7 @@ export default function Workspace({
                     if (session) void research.select(session)
                   }}
                 />
-                <PaneBoundary key={selectedId + ':timeline'} name="Activity">
-                  {isResearch && <PhaseStepper state={state} />}
-                  {isResearch && (
-                    <ResearchPlan
-                      key={
-                        selectedId +
-                        ':' +
-                        state.status +
-                        ':' +
-                        (state.status === 'awaiting_approval' ? state.plan.length : '')
-                      }
-                      state={state}
-                      onApprove={(plan) => research.approve(selectedId, true, plan)}
-                      onReject={() => research.approve(selectedId, false)}
-                      onSteer={(question) => research.steer(selectedId, question)}
-                    />
-                  )}
+                <PaneBoundary key={selectedId + ':timeline'} name="Thinking">
                   <Profiler
                     id="research-timeline"
                     onRender={(id, phase, actualDuration) => {
@@ -390,23 +356,40 @@ export default function Workspace({
                       }
                     }}
                   >
-                    {isResearch ? (
-                      <Timeline
-                        state={state}
-                        now={clock}
-                        onInspect={onInspect}
-                        onSource={onSource}
-                      />
-                    ) : (
-                      <ChatActivity
-                        state={state}
-                        elapsed={elapsed}
-                        now={clock}
-                        onInspect={onInspect}
-                        onSource={onSource}
-                      />
-                    )}
+                    <ChatActivity
+                      state={state}
+                      elapsed={elapsed}
+                      now={clock}
+                      onInspect={onInspect}
+                      onSource={onSource}
+                      research={isResearch}
+                      onCancel={() => {
+                        void research.cancel(selectedId)
+                      }}
+                    >
+                      {isResearch && state.plan.length > 0 && <PhaseStepper state={state} />}
+                      {isResearch &&
+                        state.status !== 'awaiting_approval' &&
+                        state.plan.length > 0 && (
+                          <ResearchPlan
+                            key={selectedId + ':active'}
+                            state={state}
+                            onApprove={(plan) => research.approve(selectedId, true, plan)}
+                            onReject={() => research.approve(selectedId, false)}
+                            onSteer={(question) => research.steer(selectedId, question)}
+                          />
+                        )}
+                    </ChatActivity>
                   </Profiler>
+                  {isResearch && state.status === 'awaiting_approval' && !state.stopping && (
+                    <ResearchPlan
+                      key={selectedId + ':review'}
+                      state={state}
+                      onApprove={(plan) => research.approve(selectedId, true, plan)}
+                      onReject={() => research.approve(selectedId, false)}
+                      onSteer={(question) => research.steer(selectedId, question)}
+                    />
+                  )}
                 </PaneBoundary>
                 <PaneBoundary key={selectedId + ':report'} name="Report">
                   <Suspense
@@ -420,7 +403,6 @@ export default function Workspace({
                     <Report state={state} chat={!isResearch} onSource={onSource} />
                   </Suspense>
                 </PaneBoundary>
-                {!isResearch && <ChatMetrics state={state} elapsed={elapsed} />}
               </>
             )}
           </div>
@@ -443,7 +425,7 @@ export default function Workspace({
             Jump to latest
           </button>
         )}
-        {selectedId && (
+        {selectedId && state.status !== 'awaiting_approval' && (
           <Composer
             mode={conversationMode}
             value={query}

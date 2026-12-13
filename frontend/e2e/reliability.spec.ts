@@ -60,6 +60,8 @@ test('large saved runs virtualize timelines and sources and reveal a cited sourc
   }, saved)
   await page.goto('/?mock=1')
   await page.getByRole('button', { name: 'A large research trail', exact: true }).click()
+  await page.locator('.thinking-disclosure > summary').click()
+  await page.getByRole('button', { name: 'Toggle evidence panel' }).click()
   await expect(page.getByRole('list', { name: 'Tool call timeline' })).toHaveClass('virtual-scroll')
   await expect(page.getByRole('list', { name: 'Research sources' })).toHaveClass('virtual-scroll')
   expect(await page.locator('.tool-card').count()).toBeLessThan(50)
@@ -97,7 +99,7 @@ test('a completed mock run reopens from its saved event stream after reload', as
   await page.goto('/?mock=1&speed=30')
   await page.getByLabel('Research question', { exact: true }).fill('Persist this research trail')
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
-  await expect(page.locator('.run-status.completed')).toBeVisible()
+  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -107,7 +109,7 @@ test('a completed mock run reopens from its saved event stream after reload', as
     .toBe(true)
   await page.reload()
   await page.getByRole('button', { name: 'Persist this research trail', exact: true }).click()
-  await expect(page.locator('.run-status.completed')).toBeVisible()
+  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
   await expect(
     page.getByRole('heading', { name: 'A cooler city starts with a layered approach' }),
   ).toBeVisible()

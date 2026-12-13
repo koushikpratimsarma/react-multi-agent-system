@@ -60,7 +60,7 @@ Each turn has its own event-derived run. Session metadata links previousId to ea
 
 Run state is derived from events. UI-only concerns such as a selected source, inspector tab, draft, theme and collapsed panes stay outside the reducer. Session list metadata and history loading errors are separate from a run.
 
-RunState contains the ordered event log, received event IDs, lifecycle, connection state, plan, keyed tool calls, canonical sources and aliases, explicit citation mappings, report text, summaries and optional usage totals. Tool histories preserve errors after recovery. Run termination marks unfinished calls interrupted instead of pretending they succeeded.
+RunState contains the ordered event log, received event IDs, lifecycle, connection state, plan, keyed tool calls, canonical sources and aliases, explicit citation mappings, report text, summaries and optional usage totals. Tool histories preserve errors after recovery. Run termination marks unfinished calls interrupted instead of pretending they succeeded. stop_requested/stop_failed events track pending acknowledgement and retryable stop errors.
 
 The reducer ignores duplicate IDs and events for another run. Events sort by sequence, timestamp and ID. Normal delivery projects incrementally; late events trigger deterministic reprojection. Tests cover reverse delivery, missing events arriving after resume, duplicates, failures and cancellation. Finished backend history is converted to the same events and reducer.
 
@@ -121,13 +121,13 @@ Sources deduplicate by normalized URL, removing fragments and known tracking par
 
 Bare [n] citations resolve only from an explicit citation_added event or an explicit Markdown reference/numbered link containing the source URL. Search result indexes restart on each search and are never treated as global citation numbers. Exact report URL links can match known sources without inventing a passage.
 
-Unresolved numbers remain reserved and get a visible pending-source fallback. Discovery-order numbering cannot silently claim an unresolved citation. The report and copied Markdown include a Sources section with every citation number, including multiple numbers referring to one canonical source. Clicking a particular claim selects its corresponding passage, rather than always showing the first passage attached to that source.
+Unresolved numbers remain reserved and get a visible pending-source fallback. Discovery-order numbering cannot silently claim an unresolved citation. The collapsed Sources section includes every mapped citation number, including multiple numbers referring to one canonical source. Clicking a particular claim selects its corresponding passage, rather than always showing the first passage attached to that source.
 
 Supporting passages are shown only when provided. Search snippets are labeled retrieved excerpts; absence of claim-level support is explicit. The interface does not invent confidence scores, publication dates, HTTP statuses, token counts, favicons or source assessments. Missing favicons use a local icon fallback.
 
 Markdown passes through react-markdown and rehype-sanitize, with HTML skipped. Citation transforms operate on Markdown text nodes and skip code. Raw model HTML is never injected. Source URLs require HTTP(S). External links use a new tab and rel="noopener noreferrer". Remote report images are not loaded.
 
-Copy Markdown preserves citation text and reference definitions. Download and Print controls were removed from both modes at the user’s request.
+Copy response preserves exactly the original model Markdown and inline citations; it does not append app-generated reference definitions. Download and Print controls were removed from both modes at the user’s request.
 
 ## Interaction, states and performance
 
@@ -168,7 +168,7 @@ These additions are still needed to close the remaining server guarantees:
 | Resume after network loss | Add an owner-scoped GET /research/runs/:id/events?after=:cursor that replays persisted events and then tails the run. Advertise its replayUrl in run_metadata. Echo an optional client_run_id as canonical runId, and retain the internal ID as backendRunId. |
 | Exact claim support | Emit citation_added with number, canonical source ID/URL, claimId and exact retrieved passage during synthesis. Preserve these mappings in stored history. |
 | Unambiguous tool correlation | Include tool_call_id, question_id and attempt in custom tool events as well as outer workflow events. Current fallback correlation cannot distinguish all concurrent same-name calls without IDs. |
-| Confirmed cancellation | Add an owner-scoped cancel endpoint and terminal run_cancelled acknowledgement, including cancellation of child tasks and saved partial work. |
+| Persisted partial cancellation history | Stop acknowledgement and task termination are implemented. Persist canonical partial-run events alongside reports to recover all partial work on another device. |
 | Complete telemetry | Supply all-agent usage and billing totals, real HTTP status, publication dates and optional source assessments. Current chat telemetry is explicitly labeled assistant model usage; costs and missing model usage are never fabricated. Emit short reasoning_summary events if summaries are desired; raw question tokens are not presented as private reasoning. |
 | Complete historical replay | Persist the approved plan, canonical event stream, citation mappings and terminal timestamps alongside reports. Current history cannot reconstruct telemetry never saved by the backend. |
 
@@ -210,14 +210,18 @@ Install the Playwright browser with `npm exec playwright install chromium` when 
 
 Verified in this workspace:
 
-- 33 unit/component tests: deterministic replay, duplicate/out-of-order events, failure, cancellation, resume, source aliases, rigorous citation numbering, claim-specific passage selection, unsafe Markdown, SSE parsing/correlation, chat usage/completion, edited plan approval, question limits and steering rejection.
-- 19 Playwright tests cover run/timeline/citation/copy controls, absence of Download/Print, cancellation, authenticated planning/approval, edited plans, live steering, rate limits, network loss, checkpoint reopening, virtualization, new-topic isolation, unanswered history turns and actual stream continuity while switching modes. Normal chat and research screenshots cover desktop/tablet/mobile in light/dark.
+- 37 unit/component tests: deterministic replay, duplicate/out-of-order events, failure, cancellation, resume, source aliases, rigorous citation numbering, claim-specific passage selection, unsafe Markdown, SSE parsing/correlation, chat usage/completion, edited plan approval, question limits and steering rejection.
+- 25 Playwright tests cover run/timeline/citation/copy controls, absence of Download/Print, cancellation, authenticated planning/approval, edited plans, live steering, rate limits, network loss, checkpoint reopening, virtualization, new-topic isolation, unanswered history turns and actual stream continuity while switching modes. Normal chat and research screenshots cover desktop/tablet/mobile in light/dark.
 - Screenshot review at 1440x1000, 900x1100 and 390x844. Corrected narrow phase overflow, mobile text spacing and competing citation popover/source-sheet behavior.
-- Four Python regressions cover visible chat context, current-query stream isolation, fresh executions, actual model usage and public-text-only streaming. Run with `python -B -m unittest api.service.test_chat_context -v`.
+- Eleven Python regressions cover chat context, current-query isolation, model usage/public text, cancellation ownership, acknowledgement ordering, planning/disconnect cleanup, and cancellation of the real workflow’s parallel question tasks. Run with `python -B -m unittest api.service.test_chat_context api.service.test_research_cancellation -v`.
 - No app console warnings/errors in the successful research/citation browser flow.
 
 Local screenshots for both modes at desktop, tablet and mobile sizes in light/dark themes are in frontend/artifacts/screenshots/. Playwright HTML reports and traces live under its ignored report directories. These review artifacts are intentionally excluded from Git. Download and Print are absent from the application.
 
-Real provider/database execution was not verified with an authenticated backend account. Browser integration tests intercept the existing endpoints with contract fixtures; they verify the real client transport and approval behavior, not provider availability. Server-side resume, exact live claim passages, all-agent usage totals and acknowledged cancellation require the additions above.
+Real provider/database execution was not verified with an authenticated backend account. Browser integration tests intercept the existing endpoints with contract fixtures; they verify the real client transport and approval behavior, not provider availability. Server-side resume, exact live claim passages and all-agent usage totals require the additions above. Backend cancellation and ownership are covered by isolated tests; a live provider/database deployment still needs an integration check.
 
-Normal chat presents a compact “Worked for…” disclosure above the answer, expandable tool cards with actual inputs/output previews, source chips and optional input/output/cache counts. The evidence pane starts collapsed in chat and opens from a citation or inspector action. Empty or unavailable token/cost counters are omitted from the normal-chat summary. Research retains its full phase stepper, editable plan and live timeline in the same shell.
+Both modes show plain user messages and one collapsed Thinking disclosure. Running status, plan generation, phases, tool calls, brief updates and optional usage stay inside that disclosure. A plan ready for approval is readable outside it, with an explicit Edit plan action and add/remove controls. During execution the checklist and steering controls remain inside Thinking. Greetings show only the answer, without completed labels, zero counters, report placeholders or empty Sources sections. Sources at the end of an answer are collapsed. Copy response copies exactly the model response without appending UI source lists, status or telemetry. Enter submits both initial and follow-up composers; Shift+Enter inserts a newline and IME composition is preserved.
+
+The existing owner-scoped conversation DELETE endpoint is restored in the sidebar. Deleting a conversation removes its connected local turns and checkpoints, and waits for active research to stop before deleting backend history. A failed delete retains the conversation and shows an error.
+
+Stop uses POST /deep-research/cancel with thread_id. Ownership is checked before changing research_runs. Planning, research and synthesis executions have persistent phases; cancel requests work across API workers. An independent watcher cancels the actual stream producer, closes provider generators and awaits the workflow's child-task cleanup. The server acknowledges cancellation only after that cleanup. Paused plans are marked cancelled and cannot be approved afterward. HTTP 202 means cancellation is still pending; the client keeps the stream alive and polls rather than pretending the work stopped. Normal completion and cancellation updates cannot overwrite a cancelled run. No new table is required beyond the existing research_runs schema.

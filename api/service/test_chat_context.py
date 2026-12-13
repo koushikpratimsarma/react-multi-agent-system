@@ -42,7 +42,7 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
         # This avoids importing provider clients or opening a database during the test.
         module = ast.parse(Path("api/service/chat.py").read_text(encoding="utf-8"))
         functions = [node for node in module.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                     and node.name in {"encode_stream_event", "create_chat_stream"}]
+                     and node.name in {"encode_stream_event", "_create_chat_stream"}]
         saver = SimpleNamespace(setup=AsyncMock())
 
         @asynccontextmanager
@@ -72,7 +72,7 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
         ]
         for question in ["tell me the current weather in delhi", "What is the weather in Mumbai?"]:
             request = SimpleNamespace(message=question, mode="chat")
-            frames = [frame async for frame in namespace["create_chat_stream"](
+            frames = [frame async for frame in namespace["_create_chat_stream"](
                 request, 5, "Tester", "same-conversation", history, object())]
             events = [json.loads(frame.removeprefix("data: ").strip()) for frame in frames]
             tokens = "".join(event["data"] for event in events if event["type"] == "token")

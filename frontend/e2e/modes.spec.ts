@@ -97,13 +97,15 @@ for (const viewport of [
       .getByRole('textbox', { name: 'Message', exact: true })
       .fill('Research self-evolving agents')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
-    await expect(page.locator('.run-status.completed')).toBeVisible()
+    await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
     await page
       .getByRole('textbox', { name: 'Message', exact: true })
       .fill('tell me the current weather in delhi')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
-    await expect(page.locator('.run-status.completed')).toBeVisible()
-    await expect(page.locator('.run-heading h1')).toHaveText('tell me the current weather in delhi')
+    await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
+    await expect(page.locator('.user-message p').last()).toHaveText(
+      'tell me the current weather in delhi',
+    )
     await expect(page.getByRole('article', { name: 'Assistant response' }).last()).toContainText(
       'Delhi weather answer',
     )
@@ -118,17 +120,15 @@ for (const viewport of [
         thread_id: 'normal-chat-thread',
       },
     ])
-    await expect(page.getByLabel('Response metrics').last()).toContainText(
-      '26,000 in (17,000 cached)',
-    )
-    await expect(page.getByLabel('Response metrics').last()).toContainText('836 out')
-    await page.locator('.chat-activity > details > summary').click()
+    await page.locator('.thinking-disclosure > summary').click()
     await expect(page.getByText('Searching: current weather Delhi India')).toBeVisible()
+    await expect(page.locator('.usage-note').last()).toContainText('26,000 input')
+    await expect(page.locator('.usage-note').last()).toContainText('836 output')
     await page.locator('.tool-disclosure > summary').click()
     await expect(
       page.getByText('Retrieved weather observation (test fixture).', { exact: true }),
     ).toBeVisible()
-    await page.locator('.chat-activity > details > summary').click()
+    await page.locator('.thinking-disclosure > summary').click()
     const draft = 'Investigate this in depth'
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill(draft)
     await page.getByRole('textbox', { name: 'Message', exact: true }).blur()
@@ -173,7 +173,7 @@ test('active research continues when switching modes and opening another convers
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
   await modes.getByRole('button', { name: 'Deep research', exact: true }).click()
   await page.getByRole('button', { name: 'Keep this research alive', exact: true }).click()
-  await expect(page.locator('.run-status.completed')).toBeVisible()
+  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
   await expect(page.getByText('Connection interrupted', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('article', { name: 'Research report' })).toBeVisible()
 })
@@ -196,12 +196,12 @@ test('history keeps an unanswered question separate from an earlier topic', asyn
   )
   await page.goto('/')
   await page.getByRole('button', { name: 'Saved conversation', exact: true }).click()
-  await expect(page.locator('.run-heading h1')).toHaveText('Current weather in Delhi')
+  await expect(page.locator('.user-message p').last()).toHaveText('Current weather in Delhi')
   await expect(page.getByRole('alert')).toContainText(
     'No saved answer is available for this question',
   )
   await expect(page.locator('.previous-turn')).toContainText('Old research answer')
-  await expect(page.getByText('No answer text was received', { exact: true })).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Assistant response' })).toHaveCount(1)
 })
 
 test('edited plan and steering stay attached to the active research run', async ({ page }) => {
@@ -282,14 +282,15 @@ test('edited plan and steering stay attached to the active research run', async 
   await page.goto('/?view=research')
   await page.getByLabel('Research question', { exact: true }).fill('Research agents')
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit plan', exact: true }).click()
   await page.getByLabel('Plan question 1', { exact: true }).fill('Edited first question')
   await page.getByLabel('Add a question to the plan', { exact: true }).fill('My custom question')
   await page.getByRole('button', { name: 'Add question', exact: true }).click()
   await expect(page.getByLabel('Plan question 4', { exact: true })).toHaveValue(
     'My custom question',
   )
-  await page.getByRole('button', { name: 'Approve & start research' }).click()
-  await expect(page.locator('.run-status.running')).toBeVisible()
+  await page.getByRole('button', { name: 'Start research' }).click()
+  await expect(page.locator('[data-run-status="running"]')).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { approval: unknown }).approval)).toEqual({
     thread_id: 'research-thread',
     approved: true,
@@ -312,12 +313,13 @@ test('edited plan and steering stay attached to the active research run', async 
     .getByRole('navigation', { name: 'Conversation mode' })
     .getByRole('button', { name: 'Deep research', exact: true })
     .click()
+  await page.locator('.thinking-disclosure > summary').click()
   await page.getByLabel('Steer research · add a question').fill('Investigate safety limits')
   await page.getByRole('button', { name: 'Add question', exact: true }).click()
   await expect(page.locator('.plan-list')).toContainText('Investigate safety limits')
   expect(steerCalls).toBe(1)
   await expect(page.getByText('Connection interrupted', { exact: true })).toHaveCount(0)
   await page.evaluate(() => (window as unknown as { finishResearch: () => void }).finishResearch())
-  await expect(page.locator('.run-status.completed')).toBeVisible()
+  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
   await expect(page.getByLabel('Steer research · add a question')).toHaveCount(0)
 })

@@ -35,6 +35,7 @@ describe('research controls', () => {
     render(
       <ResearchPlan state={planState()} onApprove={approve} onReject={vi.fn()} onSteer={vi.fn()} />,
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit plan' }))
     fireEvent.change(screen.getByLabelText('Plan question 1'), {
       target: { value: 'Edited question' },
     })
@@ -42,7 +43,7 @@ describe('research controls', () => {
       target: { value: 'My question' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Add question' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Approve & start research' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start research' }))
     expect(approve).toHaveBeenCalledWith({
       research_topic: 'Research',
       objective: 'Compare evidence',
@@ -54,7 +55,7 @@ describe('research controls', () => {
       <ResearchPlan state={planState()} onApprove={vi.fn()} onReject={vi.fn()} onSteer={vi.fn()} />,
     )
     fireEvent.click(screen.getByLabelText('Remove question 1'))
-    expect(screen.getByRole('button', { name: 'Approve & start research' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Start research' })).toBeDisabled()
   })
   it('preserves a steering draft and shows backend rejection without restarting the run', async () => {
     const state = { ...planState(), status: 'running' as const, backendRunId: 'active' }

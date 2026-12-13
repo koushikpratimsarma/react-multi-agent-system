@@ -1,8 +1,7 @@
 import { lazy, memo, Suspense, useCallback } from 'react'
-import { ChatActivity, ChatMetrics } from './ChatActivity'
+import { ChatActivity } from './ChatActivity'
 import type { RunState } from './model'
 const Report = lazy(() => import('./Report'))
-
 export const PastTurn = memo(function PastTurn({
   state,
   chat,
@@ -20,21 +19,21 @@ export const PastTurn = memo(function PastTurn({
     (id: string) => onEvidence(state.id, 'activity', id),
     [state.id, onEvidence],
   )
-  const elapsed = Math.max(0, (state.endedAt ?? state.startedAt ?? 0) - (state.startedAt ?? 0))
   return (
     <section className="previous-turn">
-      <p className="previous-question">{state.query}</p>
+      <div className="user-message">
+        <p>{state.query}</p>
+      </div>
       <ChatActivity
         state={state}
         now={state.endedAt ?? 0}
-        elapsed={elapsed}
+        elapsed={Math.max(0, (state.endedAt ?? 0) - (state.startedAt ?? 0))}
         onSource={onSource}
         onInspect={onInspect}
       />
-      <Suspense fallback={<div className="skeleton" />}>
+      <Suspense fallback={null}>
         <Report state={state} chat={chat} onSource={onSource} />
       </Suspense>
-      <ChatMetrics state={state} elapsed={elapsed} />
     </section>
   )
 })

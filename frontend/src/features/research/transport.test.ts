@@ -23,7 +23,7 @@ describe('backend SSE compatibility', () => {
     expect(state.status).toBe('completed')
     expect(state.usage).toEqual({ inputTokens: 26000, outputTokens: 836, cachedInputTokens: 17000 })
     expect(state.tokens).toBe(26836)
-    expect(state.summaries[0].text).toBe('Checking weather: Guwahati weather')
+    expect(state.summaries[0].text).toBe('Checking weather')
   })
   it('does not invent usage when a backend sends only ordinary answer tokens', () => {
     const events: RunEvent[] = []

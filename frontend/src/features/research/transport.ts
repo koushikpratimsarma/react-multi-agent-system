@@ -349,13 +349,7 @@ export function createAdapter(
           push(
             {
               type: 'reasoning_summary',
-              text:
-                text(data.message) +
-                (data.event_type === 'agent_start' &&
-                data.agent !== 'supervisor_agent' &&
-                text(data.task)
-                  ? ': ' + text(data.task)
-                  : ''),
+              text: text(data.message),
             },
             at,
           )
@@ -393,6 +387,9 @@ export function createAdapter(
         break
       case 'token':
         push({ type: 'report_delta', text: text(wire.data, text(data.content)) }, at)
+        break
+      case 'deep_research_cancelled':
+        push({ type: 'run_cancelled', acknowledged: true }, at)
         break
       case 'chat_complete':
         push({ type: 'run_completed' }, at)

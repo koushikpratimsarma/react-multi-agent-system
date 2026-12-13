@@ -27,6 +27,9 @@ describe('research components', () => {
     expect(inspect).toHaveBeenCalledWith('fetch-1')
     await userEvent.click(screen.getByText('Input arguments & raw event data'))
     expect(await screen.findByRole('button', { name: 'Copy raw JSON' })).toBeVisible()
+    expect(document.querySelector('.json-view pre code')).not.toBeNull()
+    expect(document.querySelector('.json-view pre code')).toHaveTextContent('input')
+    expect(document.querySelector('.json-view pre code')).toHaveTextContent('https://')
   })
   it('opens a citation popover and selects its precise source', async () => {
     const select = vi.fn(),
@@ -95,12 +98,9 @@ describe('research components', () => {
   })
 })
 
-it('does not promise a future report after an empty run is cancelled', () => {
-  render(<Report state={{ ...emptyRun('r'), status: 'cancelled' }} onSource={vi.fn()} />)
-  expect(screen.getByText('No report text was received')).toBeVisible()
-  expect(
-    screen.getByText(
-      'Completed activity and any collected sources remain available for inspection.',
-    ),
-  ).toBeVisible()
+it('does not add placeholder report text to an empty cancelled response', () => {
+  const view = render(
+    <Report state={{ ...emptyRun('r'), status: 'cancelled' }} onSource={vi.fn()} />,
+  )
+  expect(view.container).toBeEmptyDOMElement()
 })

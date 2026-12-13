@@ -123,6 +123,8 @@ export const eventSchema = z.discriminatedUnion('type', [
     state: z.enum(['connecting', 'connected', 'offline', 'reconnecting', 'interrupted']),
     message: z.string().optional(),
   }),
+  z.object({ ...base, type: z.literal('stop_requested') }),
+  z.object({ ...base, type: z.literal('stop_failed'), error: z.string() }),
   z.object({ ...base, type: z.literal('run_completed') }),
   z.object({
     ...base,
@@ -178,6 +180,8 @@ export type RunState = {
   report: string
   error?: string
   rateLimited: boolean
+  stopping: boolean
+  stopError?: string
   cancelAcknowledged: boolean
   tokens?: number
   usage?: { inputTokens: number; outputTokens: number; cachedInputTokens?: number }
@@ -202,6 +206,7 @@ export function emptyRun(id = ''): RunState {
     summaries: [],
     report: '',
     rateLimited: false,
+    stopping: false,
     cancelAcknowledged: false,
     connection: 'connected',
   }
@@ -384,6 +389,14 @@ function apply(state: RunState, event: RunEvent): RunState {
       s.connection = event.state
       s.connectionMessage = event.message
       break
+    case 'stop_requested':
+      s.stopping = true
+      s.stopError = undefined
+      break
+    case 'stop_failed':
+      s.stopping = false
+      s.stopError = event.error
+      break
     case 'run_completed':
       if (!terminal(s)) {
         s.status = 'completed'
@@ -403,6 +416,8 @@ function apply(state: RunState, event: RunEvent): RunState {
       break
   }
   if (terminal(s)) {
+    s.stopping = false
+    s.stopError = undefined
     const active = Object.values(s.tools).filter((t) =>
       ['queued', 'running', 'retrying'].includes(t.status),
     )

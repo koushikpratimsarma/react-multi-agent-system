@@ -26,14 +26,12 @@ export function Composer({
         maxLength={4000}
         onChange={(event) => onChange(event.target.value)}
         placeholder={
-          disabled
-            ? 'This response is still running. You can add questions in the research plan.'
-            : mode === 'chat'
-              ? 'Ask a follow-up or start a new topic…'
-              : 'What would you like to research next?'
+          mode === 'chat'
+            ? 'Ask a follow-up or start a new topic…'
+            : 'What would you like to research next?'
         }
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey) {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault()
             if (!disabled) event.currentTarget.form?.requestSubmit()
           }
@@ -43,7 +41,6 @@ export function Composer({
         <span>
           {mode === 'research' ? <Layers3 size={14} /> : <MessageSquareText size={14} />}
           {mode === 'research' ? 'Deep research' : 'Chat'}
-          {disabled && ' · current work continues'}
         </span>
         <button className="primary" disabled={disabled || !value.trim()} aria-label="Send">
           <ArrowUp size={16} />

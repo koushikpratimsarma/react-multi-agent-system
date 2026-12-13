@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense } from 'react'
+import { lazy, memo, Suspense, useState } from 'react'
 import {
   Check,
   ChevronRight,
@@ -35,6 +35,7 @@ export const ToolCard = memo(function ToolCard({
   onInspect: (id: string) => void
   onSource: (id: string) => void
 }) {
+  const [rawOpen, setRawOpen] = useState(false)
   const reading = /crawl|fetch|pdf|read/i.test(tool.name)
   const url = typeof tool.input?.url === 'string' ? safeUrl(tool.input.url) : undefined
   const elapsed =
@@ -101,19 +102,24 @@ export const ToolCard = memo(function ToolCard({
               </p>
             </div>
           )}
-          <details className="raw-details">
+          <details
+            className="raw-details"
+            onToggle={(event) => setRawOpen(event.currentTarget.open)}
+          >
             <summary>Input arguments & raw event data</summary>
-            <Suspense fallback={<div className="skeleton" />}>
-              <JsonView
-                value={{
-                  input: tool.input ?? {},
-                  output: tool.output,
-                  status: tool.status,
-                  callId: tool.callId,
-                  httpStatus: tool.httpStatus,
-                }}
-              />
-            </Suspense>
+            {rawOpen && (
+              <Suspense fallback={<div className="skeleton" />}>
+                <JsonView
+                  value={{
+                    input: tool.input ?? {},
+                    output: tool.output,
+                    status: tool.status,
+                    callId: tool.callId,
+                    httpStatus: tool.httpStatus,
+                  }}
+                />
+              </Suspense>
+            )}
           </details>
         </div>
       </details>

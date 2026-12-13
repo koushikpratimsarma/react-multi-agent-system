@@ -1,7 +1,15 @@
 import { useState } from 'react'
-import { CheckCircle2, Circle, ListChecks, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import {
+  Check,
+  CheckCircle2,
+  Circle,
+  ListChecks,
+  Pencil,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react'
 import type { RunState } from './model'
-
 export function ResearchPlan({
   state,
   onApprove,
@@ -15,29 +23,20 @@ export function ResearchPlan({
 }) {
   const pending = state.status === 'awaiting_approval'
   const [questions, setQuestions] = useState(() => state.plan.map((item) => item.text))
-  const [draft, setDraft] = useState('')
-  const [error, setError] = useState('')
-  const [sending, setSending] = useState(false)
+  const [editing, setEditing] = useState(false),
+    [draft, setDraft] = useState('')
+  const [error, setError] = useState(''),
+    [sending, setSending] = useState(false)
   const accepting =
     state.status === 'running' &&
+    !state.stopping &&
     !!state.backendRunId &&
     !state.events.some(
       (event) =>
         event.type === 'phase_changed' && ['Synthesizing', 'Writing'].includes(event.phase),
     )
-  if (!state.plan.length)
-    return state.status === 'running' ? (
-      <section className="plan-card">
-        <div className="section-title">
-          <ListChecks size={17} />
-          <strong>Building a research plan</strong>
-        </div>
-        <div className="skeleton" />
-        <div className="skeleton short" />
-      </section>
-    ) : null
-  async function add() {
-    const question = draft.trim()
+  if (!state.plan.length) return null
+  async function add(question = draft.trim()) {
     if (!question || sending) return
     if ((pending ? questions.length : state.plan.length) >= 20) {
       setError('A plan can include up to 20 questions.')
@@ -54,30 +53,31 @@ export function ResearchPlan({
       await onSteer(question)
       setDraft('')
     } catch (reason: unknown) {
-      setError(
-        reason instanceof Error ? reason.message : 'Could not add this question. Please try again.',
-      )
+      setError(reason instanceof Error ? reason.message : 'Could not add this question.')
     } finally {
       setSending(false)
     }
   }
   return (
-    <details className="plan-card" open={pending || state.status === 'running'}>
-      <summary>
-        <ListChecks size={17} />
+    <section className="plan-card" aria-label="Research plan">
+      <div className="plan-review-heading">
+        <ListChecks size={16} />
         <strong>Research plan</strong>
         <span className="muted">
           {pending
-            ? questions.length + ' questions · review and edit'
+            ? questions.length + ' questions'
             : state.plan.filter((item) => item.status === 'success').length +
               '/' +
               state.plan.length +
               ' explored'}
         </span>
-      </summary>
-      {typeof state.rawPlan?.objective === 'string' && (
-        <p className="plan-objective">{state.rawPlan.objective}</p>
-      )}
+        {pending && (
+          <button className="text-button" onClick={() => setEditing((value) => !value)}>
+            {editing ? <Check size={13} /> : <Pencil size={13} />}
+            {editing ? 'Done editing' : 'Edit plan'}
+          </button>
+        )}
+      </div>
       <ol className="plan-list">
         {(pending
           ? questions.map((text, i) => ({
@@ -90,13 +90,13 @@ export function ResearchPlan({
         ).map((item, i) => (
           <li key={item.id} className={'plan-' + item.status}>
             {item.status === 'success' ? (
-              <CheckCircle2 size={16} />
+              <CheckCircle2 size={15} />
             ) : ['error', 'retrying'].includes(item.status) ? (
-              <TriangleAlert size={16} />
+              <TriangleAlert size={15} />
             ) : (
-              <Circle size={16} />
+              <Circle size={15} />
             )}
-            {pending ? (
+            {pending && editing ? (
               <textarea
                 rows={2}
                 maxLength={2000}
@@ -104,28 +104,20 @@ export function ResearchPlan({
                 value={item.text}
                 onChange={(event) =>
                   setQuestions((items) =>
-                    items.map((q, index) => (index === i ? event.target.value : q)),
+                    items.map((question, index) => (index === i ? event.target.value : question)),
                   )
                 }
               />
             ) : (
               <span>
                 {item.text}
-                {item.message && <small>{item.message}</small>}
+                {!pending && item.message && <small>{item.message}</small>}
                 {item.status === 'error' && accepting && (
                   <button
                     className="text-button"
                     disabled={sending}
-                    onClick={async () => {
-                      setSending(true)
-                      setError('')
-                      try {
-                        await onSteer(item.text)
-                      } catch (reason: unknown) {
-                        setError(reason instanceof Error ? reason.message : 'Retry failed.')
-                      } finally {
-                        setSending(false)
-                      }
+                    onClick={() => {
+                      void add(item.text)
                     }}
                   >
                     Retry as a new task
@@ -133,14 +125,13 @@ export function ResearchPlan({
                 )}
               </span>
             )}
-            <span className="sr-only">{item.status}</span>
             {pending && (
               <button
                 className="icon-button"
                 aria-label={'Remove question ' + (i + 1)}
                 onClick={() => setQuestions((items) => items.filter((_, index) => index !== i))}
               >
-                <Trash2 size={14} />
+                <Trash2 size={13} />
               </button>
             )}
           </li>
@@ -160,10 +151,10 @@ export function ResearchPlan({
           <div>
             <input
               id="plan-add-question"
-              placeholder="What else should be investigated?"
               maxLength={2000}
               value={draft}
               disabled={sending}
+              placeholder="What else should be investigated?"
               onChange={(event) => setDraft(event.target.value)}
             />
             <button className="secondary" disabled={sending || !draft.trim()}>
@@ -171,9 +162,6 @@ export function ResearchPlan({
               {sending ? 'Adding…' : 'Add question'}
             </button>
           </div>
-          {!pending && (
-            <small className="muted">New questions join this run. Existing work continues.</small>
-          )}
         </form>
       )}
       {error && (
@@ -183,23 +171,29 @@ export function ResearchPlan({
       )}
       {pending && (
         <div className="approval-actions">
-          <p>Review the plan before the agent starts its research. Include 3–20 questions.</p>
           <button
             className="primary"
             disabled={
-              questions.length < 3 || questions.length > 20 || questions.some((q) => !q.trim())
+              state.stopping ||
+              questions.length < 3 ||
+              questions.length > 20 ||
+              questions.some((question) => !question.trim())
             }
             onClick={() =>
-              onApprove({ ...state.rawPlan, research_questions: questions.map((q) => q.trim()) })
+              onApprove({
+                ...state.rawPlan,
+                research_questions: questions.map((question) => question.trim()),
+              })
             }
           >
-            Approve &amp; start research
+            Start research
           </button>
           <button className="secondary" onClick={onReject}>
-            Decline plan
+            Dismiss
           </button>
+          {questions.length < 3 && <small className="muted">Include at least 3 questions.</small>}
         </div>
       )}
-    </details>
+    </section>
   )
 }

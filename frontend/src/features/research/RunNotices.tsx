@@ -18,12 +18,6 @@ export function RunNotices({
   const tools = Object.values(state.tools)
   return (
     <>
-      {state.connection === 'connecting' && (
-        <div className="connection-state" role="status">
-          <div className="skeleton" />
-          <span>{chat ? 'Connecting…' : 'Connecting to the research service…'}</span>
-        </div>
-      )}
       {['offline', 'interrupted', 'reconnecting'].includes(state.connection) && (
         <div className="notice warning" role="status">
           <WifiOff size={17} />

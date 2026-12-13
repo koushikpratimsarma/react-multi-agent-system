@@ -6,7 +6,7 @@ async function mockRun(page: Page) {
     .getByLabel('Research question', { exact: true })
     .fill('How are cities adapting to extreme heat?')
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
-  await expect(page.locator('.run-status.completed')).toBeVisible()
+  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
 }
 test('mock run shows parallel work, retry evidence, citations and copy controls', async ({
   page,
@@ -17,6 +17,7 @@ test('mock run shows parallel work, retry evidence, citations and copy controls'
     if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text())
   })
   await mockRun(page)
+  await page.locator('.thinking-disclosure > summary').click()
   await expect(page.getByText('2 overlapping calls')).toBeAttached()
   await page.locator('[data-tool-id="fetch-1"] summary').first().click()
   await expect(page.getByText('Errors & retries')).toBeVisible()
@@ -30,7 +31,7 @@ test('mock run shows parallel work, retry evidence, citations and copy controls'
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Export Markdown', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Export PDF', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Copy Markdown', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy response', exact: true })).toBeVisible()
   const timings = await page.evaluate(() =>
     performance.getEntriesByName('research-render').map((entry) => entry.duration),
   )
@@ -42,10 +43,9 @@ test('cancellation fixture preserves partial report and sources', async ({ page 
   await page.getByLabel('Replay scenario').selectOption('cancel')
   await page.getByLabel('Research question', { exact: true }).fill('Cancellation demonstration')
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
-  await expect(page.locator('.run-status.cancelled')).toBeVisible()
-  await expect(
-    page.getByText('Partial report · received content has been preserved.'),
-  ).toBeVisible()
+  await expect(page.locator('[data-run-status="cancelled"]')).toBeVisible()
+  await expect(page.getByText('Partial response', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Toggle evidence panel' }).click()
   await expect(page.locator('.source-card')).toHaveCount(2)
 })
 test('real transport uses authenticated planning and approval endpoints', async ({ page }) => {
@@ -138,8 +138,8 @@ test('real transport uses authenticated planning and approval endpoints', async 
   await page.goto('/?view=research')
   await page.getByLabel('Research question', { exact: true }).fill('Investigate heat evidence')
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
-  await page.getByRole('button', { name: 'Approve & start research' }).click()
-  await expect(page.locator('.run-status.completed')).toBeVisible()
+  await page.getByRole('button', { name: 'Start research' }).click()
+  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
   await page.getByRole('button', { name: /Citation 9:/ }).click()
   await expect(page.getByText('Source 9 is pending')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -185,7 +185,7 @@ for (const viewport of [
         .getByLabel('Research question', { exact: true })
         .fill('How are cities adapting to extreme heat?')
       await page.getByRole('button', { name: 'Start research', exact: true }).click()
-      await expect(page.locator('.run-status.completed')).toBeVisible()
+      await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
       await page.locator('.run-scroll').evaluate((element) => {
         element.scrollTop = 0
       })

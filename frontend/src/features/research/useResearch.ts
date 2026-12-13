@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
-import { getConversations, getConversationMessages } from '../../api/conversations'
+import {
+  getConversations,
+  getConversationMessages,
+  deleteConversation,
+} from '../../api/conversations'
 import { emptyRun, eventSchema, reduceBatch, type RunEvent, type RunState } from './model'
 import {
   createAdapter,
@@ -69,6 +73,9 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
   const controllers = useRef(new Map<string, AbortController>())
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const mounted = useRef(true)
+  const deletedRuns = useRef(new Set<string>())
+  const deletingThreads = useRef(new Set<string>())
+  const stopping = useRef(new Set<string>())
   const flush = useCallback(() => {
     clearTimeout(timer.current)
     timer.current = undefined
@@ -82,6 +89,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
   }, [])
   const emit = useCallback(
     (value: RunEvent) => {
+      if (deletedRuns.current.has(value.runId)) return
       const event = eventSchema.parse(value)
       counters.current.set(event.runId, Math.max(counters.current.get(event.runId) ?? 0, event.seq))
       pending.current.set(event.runId, [...(pending.current.get(event.runId) ?? []), event])
@@ -126,7 +134,9 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
         return [
           ...previous,
           ...items
-            .filter((item) => !known.has(item.thread_id))
+            .filter(
+              (item) => !known.has(item.thread_id) && !deletingThreads.current.has(item.thread_id),
+            )
             .map((item) => ({
               id: 'history:' + item.thread_id,
               backendId: item.thread_id,
@@ -170,6 +180,18 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
               }),
             ])
           }
+          if (state.stopping)
+            state = reduceBatch(state, [
+              eventSchema.parse({
+                type: 'stop_failed',
+                id: item.session.id + ':restored-stop:' + crypto.randomUUID(),
+                runId: item.session.id,
+                seq: Math.max(0, ...state.events.map((event) => event.seq)) + 1,
+                at: Date.now(),
+                error:
+                  'The previous Stop confirmation was interrupted. Retry Stop to check the backend.',
+              }),
+            ])
           restored[item.session.id] = state
           counters.current.set(item.session.id, Math.max(0, ...state.events.map((e) => e.seq)))
         }
@@ -208,7 +230,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
         localStorage.setItem(storageKey, JSON.stringify(data))
       } catch {
         setStorageWarning(
-          'Browser storage is full or unavailable. Keep this tab open; exports and backend history remain available.',
+          'Browser storage is full or unavailable. Keep this tab open; copying responses and backend history remain available.',
         )
       }
     }
@@ -358,13 +380,134 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
     [snapshot, perform, emit, make, send],
   )
   const cancel = useCallback(
-    (id: string) => {
-      controllers.current.get(id)?.abort()
-      controllers.current.delete(id)
-      send(id, { type: 'run_cancelled', acknowledged: mode === 'mock' })
+    async (id: string): Promise<boolean> => {
+      if (stopping.current.has(id)) return false
+      const state = snapshot(id)
+      if (['completed', 'cancelled', 'failed'].includes(state.status)) return true
+      const session = sessionRef.current.find((item) => item.id === id)
+      if (mode === 'mock' || session?.conversationMode === 'chat') {
+        controllers.current.get(id)?.abort()
+        send(id, { type: 'run_cancelled', acknowledged: mode === 'mock' })
+        flush()
+        return true
+      }
+      stopping.current.add(id)
+      send(id, { type: 'stop_requested' })
       flush()
+      try {
+        let threadId = state.threadId
+        const deadline = Date.now() + 20000
+        while (!threadId && controllers.current.has(id) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+          threadId = snapshot(id).threadId
+        }
+        if (!threadId)
+          throw new Error(
+            'The server has not supplied a conversation ID yet. Please try Stop again.',
+          )
+        let confirmed = false
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const response = await fetch(getApiUrl('/deep-research/cancel'), {
+            method: 'POST',
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ thread_id: threadId }),
+            signal: AbortSignal.timeout(10000),
+          })
+          if (!response.ok) {
+            if (response.status === 401) handleUnauthorized()
+            throw new Error(
+              'The backend could not confirm Stop. Research may still be running. Try Stop again.',
+            )
+          }
+          const result = z
+            .object({ status: z.enum(['cancelled', 'cancelling']) })
+            .parse(await response.json())
+          if (result.status === 'cancelled' || snapshot(id).status === 'cancelled') {
+            confirmed = true
+            break
+          }
+          await new Promise((resolve) => setTimeout(resolve, 500))
+        }
+        if (!confirmed)
+          throw new Error(
+            'Stop was requested but the backend has not confirmed it yet. Try Stop again.',
+          )
+        controllers.current.get(id)?.abort()
+        send(id, { type: 'run_cancelled', acknowledged: true })
+        flush()
+        return true
+      } catch (reason: unknown) {
+        send(id, {
+          type: 'stop_failed',
+          error: reason instanceof Error ? reason.message : 'Stop could not be confirmed.',
+        })
+        flush()
+        return false
+      } finally {
+        stopping.current.delete(id)
+      }
     },
-    [mode, send, flush],
+    [mode, send, snapshot, flush],
+  )
+  const removeConversation = useCallback(
+    async (session: Session) => {
+      let backendId = session.backendId ?? runRef.current[session.id]?.threadId
+      const ids = new Set([session.id])
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const item of sessionRef.current) {
+          const sameThread =
+            backendId && (item.backendId ?? runRef.current[item.id]?.threadId) === backendId
+          if (
+            !ids.has(item.id) &&
+            (sameThread ||
+              (item.previousId && ids.has(item.previousId)) ||
+              item.id === session.previousId)
+          ) {
+            ids.add(item.id)
+            changed = true
+          }
+          if (ids.has(item.id) && item.previousId && !ids.has(item.previousId)) {
+            ids.add(item.previousId)
+            changed = true
+          }
+        }
+      }
+      for (const id of ids) {
+        const current = runRef.current[id]
+        if (
+          current &&
+          ['running', 'awaiting_approval'].includes(current.status) &&
+          !(await cancel(id))
+        )
+          throw new Error(
+            'Waiting for research to stop. Try deleting again after Stop is confirmed.',
+          )
+      }
+      backendId ??= runRef.current[session.id]?.threadId
+      if (backendId && mode === 'live') await deleteConversation(backendId)
+      if (backendId) deletingThreads.current.add(backendId)
+      for (const id of ids) {
+        deletedRuns.current.add(id)
+        controllers.current.get(id)?.abort()
+        pending.current.delete(id)
+        counters.current.delete(id)
+      }
+      runRef.current = Object.fromEntries(
+        Object.entries(runRef.current).filter(([id]) => !ids.has(id)),
+      )
+      setRuns(runRef.current)
+      replaceSessions((items) =>
+        items.filter(
+          (item) =>
+            !ids.has(item.id) &&
+            (!backendId || (item.backendId ?? runRef.current[item.id]?.threadId) !== backendId),
+        ),
+      )
+      setSelectedId((current) => (ids.has(current) ? '' : current))
+    },
+    [cancel, mode, replaceSessions],
   )
   const resume = useCallback(
     (id: string) => {
@@ -522,6 +665,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
     approve,
     steer,
     cancel,
+    removeConversation,
     resume,
     select,
     newResearch,

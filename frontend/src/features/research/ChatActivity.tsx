@@ -1,5 +1,5 @@
-import { memo, useState } from 'react'
-import { ChevronRight, Clock3, Square } from 'lucide-react'
+import { memo, type ReactNode } from 'react'
+import { ChevronRight, Sparkles, Square } from 'lucide-react'
 import { duration, type RunState } from './model'
 import { Timeline } from './Timeline'
 
@@ -9,74 +9,97 @@ export const ChatActivity = memo(function ChatActivity({
   elapsed,
   onInspect,
   onSource,
+  research = false,
+  onCancel,
+  children,
 }: {
   state: RunState
   now: number
   elapsed: number
   onInspect: (id: string) => void
   onSource: (id: string) => void
+  research?: boolean
+  onCancel?: () => void
+  children?: ReactNode
 }) {
-  const [expanded, setExpanded] = useState(false)
   const count = Object.keys(state.tools).length
-  const running = state.status === 'running'
-  const failed = Object.values(state.tools).filter((tool) => tool.status === 'error').length
-  if (!count && !running && !state.summaries.length) return null
+  const active = ['running', 'awaiting_approval'].includes(state.status)
+  if (!active && !count && !state.summaries.length && !state.plan.length) return null
+  const phase = state.stopping
+    ? 'Stopping…'
+    : state.status === 'awaiting_approval'
+      ? 'Plan ready for review'
+      : research && !state.plan.length && !state.report
+        ? 'Generating research plan…'
+        : state.phase === 'Writing' || state.phase === 'Synthesizing'
+          ? 'Writing the answer…'
+          : state.phase === 'Reading'
+            ? 'Reading sources…'
+            : state.phase === 'Searching'
+              ? 'Searching sources…'
+              : 'Working…'
   return (
-    <section className="chat-activity" aria-label="Assistant activity">
-      {running && state.summaries.length > 0 && (
-        <p className="work-update" role="status">
-          {state.summaries.at(-1)?.text}
+    <section className="chat-activity thinking-block" aria-label="Thinking">
+      <div className="thinking-row">
+        <details className="thinking-disclosure">
+          <summary>
+            <Sparkles size={14} className={active ? 'thinking-active' : ''} />
+            <strong>Thinking</strong>
+            <span role={active ? 'status' : undefined}>
+              {active
+                ? phase
+                : state.id.startsWith('history:')
+                  ? 'Recorded activity'
+                  : duration(elapsed)}
+            </span>
+            {count > 0 && (
+              <span>
+                {count} {count === 1 ? 'step' : 'steps'}
+              </span>
+            )}
+            <ChevronRight size={14} />
+          </summary>
+          <div className="thinking-content">
+            {children}
+            {count > 0 && (
+              <Timeline state={state} now={now} onInspect={onInspect} onSource={onSource} />
+            )}
+            {!count && active && <p className="muted">{phase}</p>}
+            {state.summaries.length > 0 && (
+              <details className="work-notes">
+                <summary>Updates</summary>
+                <ul>
+                  {state.summaries.map((summary) => (
+                    <li key={summary.id}>{summary.text}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {state.usage && (
+              <p className="usage-note">
+                {state.usage.inputTokens.toLocaleString()} input ·{' '}
+                {state.usage.outputTokens.toLocaleString()} output tokens · assistant model
+              </p>
+            )}
+          </div>
+        </details>
+        {active && onCancel && (
+          <button
+            className="stop-control"
+            onClick={onCancel}
+            disabled={state.stopping}
+            aria-label={state.stopping ? 'Stopping research' : 'Stop'}
+          >
+            <Square size={11} />
+            {state.stopping ? 'Stopping…' : 'Stop'}
+          </button>
+        )}
+      </div>
+      {state.stopError && (
+        <p className="error-text" role="alert">
+          {state.stopError}
         </p>
       )}
-      <details
-        open={expanded || running || failed > 0}
-        onToggle={(event) => {
-          if (!running) setExpanded(event.currentTarget.open)
-        }}
-      >
-        <summary>
-          <Clock3 size={14} />
-          <strong>
-            {state.id.startsWith('history:')
-              ? 'Recorded work'
-              : (running ? 'Working' : 'Worked') + ' for ' + duration(elapsed)}
-          </strong>
-          <span>
-            {count} {count === 1 ? 'step' : 'steps'}
-          </span>
-          {failed > 0 && <span className="error-text">{failed} failed</span>}
-          <ChevronRight size={14} />
-        </summary>
-        <Timeline state={state} now={now} onInspect={onInspect} onSource={onSource} />
-      </details>
     </section>
   )
 })
-export function ChatMetrics({ state, elapsed }: { state: RunState; elapsed: number }) {
-  return (
-    <p className="chat-metrics" aria-label="Response metrics">
-      <span>{state.id.startsWith('history:') ? 'Time unavailable' : duration(elapsed)}</span>
-      <span>
-        {Object.keys(state.tools).length}{' '}
-        {Object.keys(state.tools).length === 1 ? 'tool call' : 'tool calls'}
-      </span>
-      {state.usage && (
-        <>
-          <span>
-            {state.usage.inputTokens.toLocaleString()} in
-            {state.usage.cachedInputTokens !== undefined &&
-              ' (' + state.usage.cachedInputTokens.toLocaleString() + ' cached)'}
-          </span>
-          <span>{state.usage.outputTokens.toLocaleString()} out</span>
-          <span>Assistant model usage</span>
-        </>
-      )}
-      {state.status === 'cancelled' && (
-        <span>
-          <Square size={10} />
-          Cancelled
-        </span>
-      )}
-    </p>
-  )
-}

@@ -127,7 +127,7 @@ async def create_chat_response(
     )
 
 
-async def create_chat_stream(
+async def _create_chat_stream(
     request: ChatRequest,
     user_id: int,
     user_name: str,
@@ -297,3 +297,18 @@ async def create_chat_stream(
                 sources=retrieved_sources,
             )
         yield encode_stream_event({"type": "chat_complete", "data": {}})
+
+async def create_chat_stream(request, user_id, user_name, thread_id, previous_messages, http_request):
+    from agents.deep_research.cancellation import controlled_stream
+    from agents.deep_research.run_queue import start_run
+    source = _create_chat_stream(request, user_id, user_name, thread_id, previous_messages, http_request)
+    greeting = re.fullmatch(r"\s*(?:hi|hello|hey|hiya|good morning|good afternoon|good evening)[\s!?.]*", request.message, re.IGNORECASE)
+    if request.mode == "deep_research" and not greeting:
+        run_id = await start_run(thread_id, 0, phase="planning")
+        async for frame in controlled_stream(source, run_id, completed_phase="awaiting_approval"):
+            yield frame
+    else:
+        from contextlib import aclosing
+        async with aclosing(source):
+            async for frame in source:
+                yield frame

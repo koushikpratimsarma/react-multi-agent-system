@@ -31,8 +31,7 @@ describe('claim and reference integrity', () => {
       event(4, { type: 'report_delta', text: 'First claim [1]. Second claim [7].' }),
     ])
     expect(state.sourceOrder).toHaveLength(1)
-    expect(reportMarkdown(state)).toContain('[1]: https://example.org')
-    expect(reportMarkdown(state)).toContain('[7]: https://example.org')
+    expect(reportMarkdown(state)).toBe('First claim [1]. Second claim [7].')
     expect(reportReferences(state).map((reference) => reference.number)).toEqual([1, 7])
   })
   it('reconciles explicit Markdown reference URLs before source metadata arrives', () => {

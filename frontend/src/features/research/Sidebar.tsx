@@ -1,8 +1,18 @@
 import { useMemo, useState } from 'react'
-import { BookOpen, Circle, LogOut, PanelLeftClose, Plus, Search, Sparkles } from 'lucide-react'
+import {
+  BookOpen,
+  Circle,
+  LogOut,
+  PanelLeftClose,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
 import { type RunState } from './model'
 import { type Session } from './useResearch'
 import { VirtualList } from './VirtualList'
+import { DeleteConversation } from './DeleteConversation'
 function dateGroup(value?: string) {
   if (!value) return 'Saved sessions'
   const date = new Date(value)
@@ -32,6 +42,7 @@ export function Sidebar({
   onReload,
   mock,
   newLabel,
+  onDelete,
 }: {
   sessions: Session[]
   runs: Record<string, RunState>
@@ -46,8 +57,10 @@ export function Sidebar({
   onReload: () => void
   mock: boolean
   newLabel: string
+  onDelete: (session: Session) => Promise<void>
 }) {
   const [search, setSearch] = useState('')
+  const [deleting, setDeleting] = useState<Session | null>(null)
   const groups = useMemo(() => {
     const map = new Map<string, Session[]>()
     const filtered = sessions
@@ -101,18 +114,27 @@ export function Sidebar({
                 itemKey={(session) => session.id}
                 label={group + ' research sessions'}
                 render={(session) => (
-                  <button
-                    className={'session-item' + (selectedId === session.id ? ' active' : '')}
-                    onClick={() => onSelect(session)}
-                    aria-current={selectedId === session.id ? 'page' : undefined}
-                    title={session.title}
-                  >
-                    <BookOpen size={14} />
-                    <span>{session.title}</span>
-                    {runs[session.id]?.status === 'running' && (
-                      <Circle className="session-live" size={7} />
-                    )}
-                  </button>
+                  <div className="session-row">
+                    <button
+                      className={'session-item' + (selectedId === session.id ? ' active' : '')}
+                      onClick={() => onSelect(session)}
+                      aria-current={selectedId === session.id ? 'page' : undefined}
+                      title={session.title}
+                    >
+                      <BookOpen size={14} />
+                      <span>{session.title}</span>
+                      {runs[session.id]?.status === 'running' && (
+                        <Circle className="session-live" size={7} />
+                      )}
+                    </button>
+                    <button
+                      className="icon-button session-delete"
+                      aria-label={'Delete ' + session.title}
+                      onClick={() => setDeleting(session)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 )}
               />
             </section>
@@ -133,13 +155,11 @@ export function Sidebar({
           </div>
         )}
       </div>
-      <div className="sidebar-note">
-        <BookOpen size={15} />
-        <div>
-          <strong>Every finding, traceable.</strong>
-          <p>Follow the work. Inspect the evidence.</p>
-        </div>
-      </div>
+      <DeleteConversation
+        session={deleting}
+        onClose={() => setDeleting(null)}
+        onDelete={onDelete}
+      />
       <div className="account-row">
         <span className="avatar">{username.slice(0, 1).toUpperCase()}</span>
         <div>
