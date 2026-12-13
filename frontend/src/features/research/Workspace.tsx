@@ -9,23 +9,19 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import {
-  ArrowDown,
-  FlaskConical,
-  Moon,
-  PanelLeft,
-  PanelRight,
-  ShieldCheck,
-  Sun,
-} from 'lucide-react'
+import { ArrowDown, FlaskConical, Moon, PanelLeft, PanelRight, Sun } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { Sources } from './Sources'
-import { PhaseStepper, PlanCard, Timeline } from './Timeline'
+import { PhaseStepper, Timeline } from './Timeline'
+import { ResearchPlan } from './ResearchControls'
+import { Composer } from './Composer'
+import { ChatActivity, ChatMetrics } from './ChatActivity'
+import { PastTurn } from './PastTurn'
 import { MobilePane, PaneBoundary } from './primitives'
 import { NewResearch } from './NewResearch'
 import { RunHeader } from './RunHeader'
 import { RunNotices } from './RunNotices'
-import { ModeSwitcher } from './ModeSwitcher'
+import { ModeSwitcher, type ConversationMode } from './ModeSwitcher'
 import { useResearch } from './useResearch'
 const Report = lazy(() => import('./Report'))
 function preference(key: string, fallback: string) {
@@ -48,6 +44,24 @@ export default function Workspace({
 }) {
   const research = useResearch(mode, owner),
     { state, selectedId } = research
+  const [conversationMode, setConversationMode] = useState<ConversationMode>(() =>
+    new URLSearchParams(location.search).get('view') === 'research' || mode === 'mock'
+      ? 'research'
+      : 'chat',
+  )
+  const selectedSession = research.sessions.find((session) => session.id === selectedId)
+  const isResearch = selectedId
+    ? selectedSession?.conversationMode !== 'chat'
+    : conversationMode === 'research'
+  const previousTurns = []
+  let previousId = selectedSession?.previousId
+  const visited = new Set<string>()
+  while (previousId && !visited.has(previousId)) {
+    visited.add(previousId)
+    const turn = research.runs[previousId]
+    if (turn) previousTurns.unshift(turn)
+    previousId = research.sessions.find((session) => session.id === previousId)?.previousId
+  }
   const [theme, setTheme] = useState(() =>
     preference(
       'research-theme',
@@ -55,7 +69,7 @@ export default function Workspace({
     ),
   )
   const [sidebarOpen, setSidebarOpen] = useState(true),
-    [sourcesOpen, setSourcesOpen] = useState(true)
+    [sourcesOpen, setSourcesOpen] = useState(conversationMode === 'research')
   const [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileSources, setMobileSources] = useState(false)
   const [tab, setTab] = useState<'sources' | 'activity'>('sources')
@@ -65,6 +79,9 @@ export default function Workspace({
     tool?: string
     citation?: number
   }>({ run: '' })
+  useEffect(() => {
+    setSelection({ run: selectedId })
+  }, [selectedId])
   const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('query') ?? '')
   const [speed, setSpeed] = useState(
     () => Number(new URLSearchParams(location.search).get('speed')) || 1,
@@ -126,44 +143,47 @@ export default function Workspace({
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   }, [newResearch])
-  const onSource = useCallback(
-    (id: string, citation?: number) => {
+  const onEvidence = useCallback(
+    (run: string, kind: 'sources' | 'activity', id: string, citation?: number) => {
       sticking.current = false
-      setSelection((previous) => ({ ...previous, run: selectedId, source: id, citation }))
-      setTab('sources')
+      setSelection(kind === 'sources' ? { run, source: id, citation } : { run, tool: id })
+      setTab(kind)
       setSourcesOpen(true)
       if (matchMedia('(max-width: 767px)').matches) setMobileSources(true)
     },
-    [selectedId],
+    [],
+  )
+  const onSource = useCallback(
+    (id: string, citation?: number) => onEvidence(selectedId, 'sources', id, citation),
+    [selectedId, onEvidence],
   )
   const onInspect = useCallback(
-    (id: string) => {
-      sticking.current = false
-      setSelection((previous) => ({ ...previous, run: selectedId, tool: id }))
-      setTab('activity')
-      setSourcesOpen(true)
-      if (matchMedia('(max-width: 767px)').matches) setMobileSources(true)
-    },
-    [selectedId],
+    (id: string) => onEvidence(selectedId, 'activity', id),
+    [selectedId, onEvidence],
   )
   function submit(event: FormEvent) {
     event.preventDefault()
     const text = query.trim()
-    if (!text) return
+    if (!text || active) return
     sticking.current = true
-    research.start(text, { speed, cancelScenario: scenario === 'cancel' })
+    research.start(text, {
+      speed,
+      cancelScenario: scenario === 'cancel',
+      conversationMode,
+      previousId: selectedId || undefined,
+      threadId: state.threadId,
+    })
     setQuery('')
   }
   const tools = Object.values(state.tools)
   const clock = mock && state.events.length ? state.events[state.events.length - 1].at : now
   const elapsed =
     state.startedAt === undefined ? 0 : Math.max(0, (state.endedAt ?? clock) - state.startedAt)
-  const selected =
-    selection.run === selectedId
-      ? selection
-      : { source: undefined, tool: undefined, citation: undefined }
   const sidebarProps = {
-    sessions: research.sessions,
+    sessions: research.sessions.filter(
+      (session) => !research.sessions.some((next) => next.previousId === session.id),
+    ),
+    newLabel: conversationMode === 'chat' ? 'New chat' : 'New research',
     runs: research.runs,
     selectedId,
     onSelect: (session: Parameters<typeof research.select>[0]) => {
@@ -184,18 +204,19 @@ export default function Workspace({
     mock,
   }
   const sourceProps = {
-    state,
-    selectedSource: selected.source,
-    selectedCitation: selected.citation,
-    selectedTool: selected.tool,
+    state: research.runs[selection.run] ?? state,
+    selectedSource: selection.source,
+    selectedCitation: selection.citation,
+    selectedTool: selection.tool,
     tab,
     onTab: setTab,
-    onSource,
+    onSource: (id: string, citation?: number) =>
+      setSelection((previous) => ({ ...previous, source: id, citation })),
   }
   return (
-    <div className="research-shell">
+    <div className={'research-shell' + (!isResearch ? ' conversation-chat' : '')}>
       <a className="skip-link" href="#research-main">
-        Skip to research
+        Skip to conversation
       </a>
       {sidebarOpen && !mobileSidebar && (
         <PaneBoundary name="Sessions">
@@ -215,12 +236,20 @@ export default function Workspace({
             >
               <PanelLeft size={17} />
             </button>
-            <span>Workspace</span>
-            <span className="muted">/</span>
-            <strong>Deep research</strong>
+            <strong className="workspace-title">
+              {selectedSession?.title ?? 'New conversation'}
+            </strong>
           </div>
           <div className="header-actions">
-            <ModeSwitcher active="research" draft={query} />
+            <ModeSwitcher
+              active={conversationMode}
+              onChange={(value) => {
+                setConversationMode(value)
+                const url = new URL(location.href)
+                url.searchParams.set('view', value)
+                history.replaceState(null, '', url)
+              }}
+            />
             {mock && (
               <span className="badge mock-badge">
                 <FlaskConical size={12} />
@@ -272,6 +301,7 @@ export default function Workspace({
             )}
             {!selectedId ? (
               <NewResearch
+                conversationMode={conversationMode}
                 query={query}
                 setQuery={setQuery}
                 submit={submit}
@@ -284,7 +314,19 @@ export default function Workspace({
               />
             ) : (
               <>
+                {previousTurns.map((turn) => (
+                  <PastTurn
+                    key={turn.id}
+                    state={turn}
+                    chat={
+                      research.sessions.find((session) => session.id === turn.id)
+                        ?.conversationMode === 'chat'
+                    }
+                    onEvidence={onEvidence}
+                  />
+                ))}
                 <RunHeader
+                  chat={!isResearch}
                   state={state}
                   title={research.sessions.find((s) => s.id === selectedId)?.title ?? ''}
                   elapsed={elapsed}
@@ -303,22 +345,38 @@ export default function Workspace({
                     : state.status.replaceAll('_', ' ')}
                 </div>
                 <RunNotices
+                  chat={!isResearch}
                   state={state}
                   elapsed={elapsed}
                   onResume={() => research.resume(selectedId)}
-                  onRetry={() => research.start(state.query, { speed })}
+                  onRetry={() =>
+                    research.start(state.query, {
+                      speed,
+                      conversationMode: selectedSession?.conversationMode ?? 'research',
+                    })
+                  }
                   onReload={() => {
                     const session = research.sessions.find((item) => item.id === selectedId)
                     if (session) void research.select(session)
                   }}
                 />
                 <PaneBoundary key={selectedId + ':timeline'} name="Activity">
-                  <PhaseStepper state={state} />
-                  <PlanCard
-                    state={state}
-                    onApprove={() => research.approve(selectedId, true)}
-                    onReject={() => research.approve(selectedId, false)}
-                  />
+                  {isResearch && <PhaseStepper state={state} />}
+                  {isResearch && (
+                    <ResearchPlan
+                      key={
+                        selectedId +
+                        ':' +
+                        state.status +
+                        ':' +
+                        (state.status === 'awaiting_approval' ? state.plan.length : '')
+                      }
+                      state={state}
+                      onApprove={(plan) => research.approve(selectedId, true, plan)}
+                      onReject={() => research.approve(selectedId, false)}
+                      onSteer={(question) => research.steer(selectedId, question)}
+                    />
+                  )}
                   <Profiler
                     id="research-timeline"
                     onRender={(id, phase, actualDuration) => {
@@ -332,7 +390,22 @@ export default function Workspace({
                       }
                     }}
                   >
-                    <Timeline state={state} now={clock} onInspect={onInspect} onSource={onSource} />
+                    {isResearch ? (
+                      <Timeline
+                        state={state}
+                        now={clock}
+                        onInspect={onInspect}
+                        onSource={onSource}
+                      />
+                    ) : (
+                      <ChatActivity
+                        state={state}
+                        elapsed={elapsed}
+                        now={clock}
+                        onInspect={onInspect}
+                        onSource={onSource}
+                      />
+                    )}
                   </Profiler>
                 </PaneBoundary>
                 <PaneBoundary key={selectedId + ':report'} name="Report">
@@ -344,13 +417,10 @@ export default function Workspace({
                       </div>
                     }
                   >
-                    <Report state={state} onSource={onSource} />
+                    <Report state={state} chat={!isResearch} onSource={onSource} />
                   </Suspense>
                 </PaneBoundary>
-                <p className="run-footnote">
-                  <ShieldCheck size={13} />
-                  Check the original sources. Research can contain errors and evidence gaps.
-                </p>
+                {!isResearch && <ChatMetrics state={state} elapsed={elapsed} />}
               </>
             )}
           </div>
@@ -373,19 +443,15 @@ export default function Workspace({
             Jump to latest
           </button>
         )}
-        <footer className="workspace-footer">
-          <span>
-            <ShieldCheck size={12} />
-            Evidence over assumptions
-          </span>
-          <span>
-            {selectedId
-              ? state.status === 'running'
-                ? 'Live activity · updates as received'
-                : 'Research trail preserved'
-              : 'Ready when curiosity strikes'}
-          </span>
-        </footer>
+        {selectedId && (
+          <Composer
+            mode={conversationMode}
+            value={query}
+            onChange={setQuery}
+            onSubmit={submit}
+            disabled={active}
+          />
+        )}
       </main>
       {sourcesOpen && !mobileSources && (
         <PaneBoundary name="Evidence">

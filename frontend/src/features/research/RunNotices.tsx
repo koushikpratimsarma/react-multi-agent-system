@@ -2,12 +2,14 @@ import { Clock3, Square, TriangleAlert, WifiOff } from 'lucide-react'
 import type { RunState } from './model'
 export function RunNotices({
   state,
+  chat = false,
   elapsed,
   onResume,
   onRetry,
   onReload,
 }: {
   state: RunState
+  chat?: boolean
   elapsed: number
   onResume: () => void
   onRetry: () => void
@@ -19,7 +21,7 @@ export function RunNotices({
       {state.connection === 'connecting' && (
         <div className="connection-state" role="status">
           <div className="skeleton" />
-          <span>Connecting to the research service…</span>
+          <span>{chat ? 'Connecting…' : 'Connecting to the research service…'}</span>
         </div>
       )}
       {['offline', 'interrupted', 'reconnecting'].includes(state.connection) && (
@@ -66,7 +68,13 @@ export function RunNotices({
           <TriangleAlert size={18} />
           <div>
             <strong>
-              {state.rateLimited ? 'Research service rate limited' : 'Research could not finish'}
+              {state.rateLimited
+                ? chat
+                  ? 'Chat service rate limited'
+                  : 'Research service rate limited'
+                : chat
+                  ? 'Response unavailable'
+                  : 'Research could not finish'}
             </strong>
             <p>{state.error}</p>
             <p>
@@ -74,7 +82,7 @@ export function RunNotices({
               {state.sourceOrder.length} sources preserved.
             </p>
             <button className="secondary" onClick={onRetry}>
-              Retry research
+              {chat ? 'Retry response' : 'Retry research'}
             </button>
           </div>
         </div>

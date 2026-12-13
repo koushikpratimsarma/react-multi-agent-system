@@ -109,7 +109,14 @@ export const eventSchema = z.discriminatedUnion('type', [
     passage: z.string().optional(),
     claimId: z.string().optional(),
   }),
-  z.object({ ...base, type: z.literal('usage_updated'), tokens: z.number().int().nonnegative() }),
+  z.object({
+    ...base,
+    type: z.literal('usage_updated'),
+    tokens: z.number().int().nonnegative(),
+    inputTokens: z.number().int().nonnegative().optional(),
+    outputTokens: z.number().int().nonnegative().optional(),
+    cachedInputTokens: z.number().int().nonnegative().optional(),
+  }),
   z.object({
     ...base,
     type: z.literal('connection_changed'),
@@ -173,6 +180,7 @@ export type RunState = {
   rateLimited: boolean
   cancelAcknowledged: boolean
   tokens?: number
+  usage?: { inputTokens: number; outputTokens: number; cachedInputTokens?: number }
   connection: 'connecting' | 'connected' | 'offline' | 'reconnecting' | 'interrupted'
   connectionMessage?: string
 }
@@ -365,6 +373,12 @@ function apply(state: RunState, event: RunEvent): RunState {
       break
     case 'usage_updated':
       s.tokens = event.tokens
+      if (event.inputTokens !== undefined && event.outputTokens !== undefined)
+        s.usage = {
+          inputTokens: event.inputTokens,
+          outputTokens: event.outputTokens,
+          cachedInputTokens: event.cachedInputTokens,
+        }
       break
     case 'connection_changed':
       s.connection = event.state

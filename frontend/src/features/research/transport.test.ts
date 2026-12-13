@@ -2,6 +2,34 @@ import { describe, expect, it } from 'vitest'
 import { createAdapter, readSSE } from './transport'
 import { emptyRun, reduceBatch, type RunEvent } from './model'
 describe('backend SSE compatibility', () => {
+  it('projects real chat usage, brief work updates and explicit completion', () => {
+    const events: RunEvent[] = []
+    const adapt = createAdapter('chat', (event) => events.push(event))
+    adapt({
+      type: 'progress',
+      data: {
+        event_type: 'agent_start',
+        agent: 'web_agent',
+        task: 'Guwahati weather',
+        message: 'Checking weather',
+      },
+    })
+    adapt({
+      type: 'usage',
+      data: { input_tokens: 26000, output_tokens: 836, cached_input_tokens: 17000 },
+    })
+    adapt({ type: 'chat_complete', data: {} })
+    const state = reduceBatch(emptyRun('chat'), events)
+    expect(state.status).toBe('completed')
+    expect(state.usage).toEqual({ inputTokens: 26000, outputTokens: 836, cachedInputTokens: 17000 })
+    expect(state.tokens).toBe(26836)
+    expect(state.summaries[0].text).toBe('Checking weather: Guwahati weather')
+  })
+  it('does not invent usage when a backend sends only ordinary answer tokens', () => {
+    const events: RunEvent[] = []
+    createAdapter('chat', (event) => events.push(event))({ type: 'token', data: 'Hello' })
+    expect(reduceBatch(emptyRun('chat'), events).usage).toBeUndefined()
+  })
   it('correlates outer workflow and custom tool lifecycle into one call', () => {
     const events: RunEvent[] = [],
       adapt = createAdapter('r', (event) => events.push(event))

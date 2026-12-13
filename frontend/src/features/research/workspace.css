@@ -720,7 +720,7 @@
   padding: 3px;
   flex-shrink: 0;
 }
-.product-mode-switch a {
+.product-mode-switch button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -734,11 +734,11 @@
   white-space: nowrap;
   font-size: 12px;
 }
-.product-mode-switch a:hover {
+.product-mode-switch button:hover {
   color: var(--text);
   background: var(--surface);
 }
-.product-mode-switch a[aria-current='page'] {
+.product-mode-switch button[aria-pressed='true'] {
   color: var(--accent);
   background: var(--surface);
   border-color: var(--line);
@@ -770,7 +770,7 @@
     flex: 1;
     justify-content: flex-end;
   }
-  .product-mode-switch a {
+  .product-mode-switch button {
     padding: 4px 7px;
     font-size: 11px;
     gap: 4px;

@@ -1,9 +1,9 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import type { Root, RootContent, PhrasingContent } from 'mdast'
-import { Download, FileText, Printer } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { CitationChip } from './Citation'
 import { CopyButton } from './primitives'
 import { canonicalUrl, resolveSource, sourceNumber, type RunState, type Source } from './model'
@@ -86,15 +86,6 @@ export function reportMarkdown(state: ReportData) {
       .join('\n\n')
   )
 }
-function saveMarkdown(text: string) {
-  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' }),
-    url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'research-report.md'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 type ReportData = Pick<RunState, 'report' | 'sources' | 'sourceOrder' | 'aliases' | 'citations'>
 const MarkdownBody = memo(function MarkdownBody({
   data,
@@ -162,12 +153,13 @@ const MarkdownBody = memo(function MarkdownBody({
 })
 export default memo(function Report({
   state,
+  chat = false,
   onSource,
 }: {
   state: RunState
+  chat?: boolean
   onSource: (id: string, citationNumber?: number) => void
 }) {
-  const [exportError, setExportError] = useState('')
   const data = useMemo(
     () => ({
       report: state.report,
@@ -185,9 +177,13 @@ export default memo(function Report({
       <section className="report-placeholder">
         <FileText size={20} />
         <h2>
-          {['completed', 'failed', 'cancelled'].includes(state.status)
-            ? 'No report text was received'
-            : 'Your report takes shape here'}
+          {chat
+            ? state.status === 'running'
+              ? 'Preparing your answer…'
+              : 'No answer text was received'
+            : ['completed', 'failed', 'cancelled'].includes(state.status)
+              ? 'No report text was received'
+              : 'Your report takes shape here'}
         </h2>
         <p>
           {['completed', 'failed', 'cancelled'].includes(state.status)
@@ -198,78 +194,58 @@ export default memo(function Report({
     )
   const partial = state.status !== 'completed'
   return (
-    <article className="report-section" aria-label="Research report">
+    <article
+      className="report-section"
+      aria-label={chat ? 'Assistant response' : 'Research report'}
+    >
       <div className="report-toolbar">
         <div className="section-title">
           <FileText size={16} />
-          <h2>{partial ? 'Report in progress' : 'Research report'}</h2>
+          <h2>{chat ? 'Assistant' : partial ? 'Report in progress' : 'Research report'}</h2>
         </div>
         <div className="report-actions">
           <CopyButton text={markdown} label="Copy Markdown" compact />
-          <button
-            className="icon-button"
-            aria-label="Export Markdown"
-            title="Export Markdown"
-            onClick={() => {
-              try {
-                saveMarkdown(markdown)
-              } catch {
-                setExportError('Export failed. Use Copy Markdown to save your report.')
-              }
-            }}
-          >
-            <Download size={16} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label="Export PDF"
-            title="Print or save as PDF"
-            onClick={() => window.print()}
-          >
-            <Printer size={16} />
-          </button>
         </div>
       </div>
-      {partial && (
+      {partial && !chat && (
         <div className="report-partial">
           {state.status === 'running'
             ? 'Writing from the evidence collected so far.'
             : 'Partial report · received content has been preserved.'}
         </div>
       )}
-      {exportError && (
-        <p role="alert" className="error-text">
-          {exportError}
-        </p>
-      )}
       <MarkdownBody data={data} onSource={onSource} />
-      <section className="report-sources" aria-label="Report sources">
-        <h2>Sources</h2>
-        {!references.length ? (
-          <p className="muted">
-            No source metadata was returned. Treat unsupported claims with care.
-          </p>
-        ) : (
-          <ol>
-            {references.map(({ number, source }) => (
-              <li key={number} value={number}>
-                {source ? (
-                  <>
-                    <button className="text-button" onClick={() => onSource(source.id, number)}>
-                      {source.title}
-                    </button>
-                    <a href={source.url} target="_blank" rel="noopener noreferrer">
-                      Open original
-                    </a>
-                  </>
-                ) : (
-                  <span className="muted">Source metadata unavailable for citation {number}.</span>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+      {(!chat || references.length > 0) && (
+        <section className="report-sources" aria-label="Report sources">
+          <h2>Sources</h2>
+          {!references.length ? (
+            <p className="muted">
+              No source metadata was returned. Treat unsupported claims with care.
+            </p>
+          ) : (
+            <ol>
+              {references.map(({ number, source }) => (
+                <li key={number} value={number}>
+                  {source ? (
+                    <>
+                      <button className="text-button" onClick={() => onSource(source.id, number)}>
+                        {source.title}
+                      </button>
+                      <a href={source.url} target="_blank" rel="noopener noreferrer">
+                        Open original
+                      </a>
+                    </>
+                  ) : (
+                    <span className="muted">
+                      Source metadata unavailable for citation {number}.
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
     </article>
   )
 })

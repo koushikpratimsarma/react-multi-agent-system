@@ -132,7 +132,9 @@ export const ToolCard = memo(function ToolCard({
         </div>
       )}
       {tool.resultCount !== undefined && (
-        <p className="tool-result-count">{tool.resultCount} search results</p>
+        <p className="tool-result-count">
+          {tool.resultCount} {tool.resultCount === 1 ? 'search result' : 'search results'}
+        </p>
       )}
       {sources.length > 0 && (
         <div className="source-chips">

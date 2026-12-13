@@ -11,6 +11,8 @@ import {
   type EventInput,
 } from './transport'
 import { mockEvents, replayMock } from './fixtures'
+import { conversationTurns } from './history'
+import { getApiUrl, getAuthHeaders, handleUnauthorized } from '../../api/client'
 
 export type Session = {
   id: string
@@ -19,6 +21,8 @@ export type Session = {
   backendId?: string
   loaded: boolean
   mode: 'live' | 'mock'
+  conversationMode?: 'chat' | 'research'
+  previousId?: string
 }
 const sessionsSchema = z.array(
   z.object({ thread_id: z.string(), title: z.string(), created_at: z.string().optional() }),
@@ -44,6 +48,8 @@ const savedSchema = z.array(
       backendId: z.string().optional(),
       loaded: z.boolean(),
       mode: z.enum(['live', 'mock']),
+      conversationMode: z.enum(['chat', 'research']).optional(),
+      previousId: z.string().optional(),
     }),
     events: z.array(eventSchema),
   }),
@@ -250,11 +256,28 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
     [send, snapshot, flush],
   )
   const start = useCallback(
-    (query: string, options: { speed?: number; cancelScenario?: boolean } = {}) => {
+    (
+      query: string,
+      options: {
+        speed?: number
+        cancelScenario?: boolean
+        conversationMode?: 'chat' | 'research'
+        previousId?: string
+        threadId?: string
+      } = {},
+    ) => {
       const id = crypto.randomUUID(),
         createdAt = new Date().toISOString()
       replaceSessions((previous) => [
-        { id, title: query, createdAt, loaded: true, mode },
+        {
+          id,
+          title: query,
+          createdAt,
+          loaded: true,
+          mode,
+          conversationMode: options.conversationMode ?? 'research',
+          previousId: options.previousId,
+        },
         ...previous,
       ])
       setSelectedId(id)
@@ -271,7 +294,11 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
           let connected = false
           await requestResearch(
             '/chat/stream',
-            { message: query, mode: 'deep_research', thread_id: null },
+            {
+              message: query,
+              mode: options.conversationMode === 'chat' ? 'chat' : 'deep_research',
+              thread_id: options.threadId ?? null,
+            },
             (event) => {
               if (!connected) {
                 connected = true
@@ -282,23 +309,40 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
             controller.signal,
           )
           send(id, { type: 'connection_changed', state: 'connected' })
+          // Legacy chat signals completion through a successful EOF.
+          if (options.conversationMode === 'chat' && snapshot(id).status === 'running')
+            send(id, { type: 'run_completed' })
         }
       })
       return id
     },
-    [mode, replaceSessions, perform, emit, send, make],
+    [mode, replaceSessions, perform, emit, send, make, snapshot],
   )
   const approve = useCallback(
-    (id: string, approved: boolean) => {
+    (id: string, approved: boolean, editedPlan?: Record<string, unknown>) => {
       const state = snapshot(id)
       if (state.status !== 'awaiting_approval' || !state.threadId) return
+      const plan = editedPlan ?? state.rawPlan
+      if (approved && plan) {
+        const questions = z
+          .array(z.string().trim().min(1).max(2000))
+          .min(3)
+          .max(20)
+          .parse(plan.research_questions)
+        send(id, {
+          type: 'plan_created',
+          items: questions.map((text, i) => ({ id: 'q' + (i + 1), text })),
+          raw: { ...plan, research_questions: questions },
+          approvalRequired: true,
+        })
+      }
       void perform(id, async (controller) => {
         const adapter = createAdapter(id, emit, 0, (data) => make(id, data))
         send(id, { type: 'connection_changed', state: 'connecting' })
         let connected = false
         await requestResearch(
           '/deep-research/approve',
-          { thread_id: state.threadId, approved, plan: approved ? state.rawPlan : null },
+          { thread_id: state.threadId, approved, plan: approved ? plan : null },
           (event) => {
             if (!connected) {
               connected = true
@@ -371,33 +415,54 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
       send(id, { type: 'connection_changed', state: 'connecting' })
       try {
         const data = historySchema.parse(await getConversationMessages(session.backendId))
-        const reportIndex = data.messages.findLastIndex((message) => message.role === 'assistant')
-        const report = data.messages[reportIndex]
-        const query =
-          data.messages
-            .slice(0, reportIndex < 0 ? undefined : reportIndex)
-            .findLast((message) => message.role === 'user')?.content ?? session.title
-        send(id, {
-          type: 'run_started',
-          query,
-          at: Date.parse(session.createdAt ?? '') || Date.now(),
-        })
-        send(id, { type: 'run_metadata', threadId: session.backendId })
-        const adapter = createAdapter(id, emit, 0, (data) => make(id, data))
-        for (const event of report?.activity ?? []) {
-          const raw = object(event)
-          adapter({ type: raw.event ? 'deep_research_progress' : 'progress', data: raw })
+        const reports = conversationTurns(data.messages, session.title)
+        if (!reports.length) {
+          send(id, {
+            type: 'run_started',
+            query: data.messages.findLast((item) => item.role === 'user')?.content ?? session.title,
+          })
+          send(id, { type: 'run_metadata', threadId: session.backendId })
+          send(id, { type: 'run_failed', error: 'No saved answer was found in this conversation.' })
         }
-        for (const source of report?.sources ?? []) adapter({ type: 'sources', data: source })
-        if (report) {
-          send(id, { type: 'report_snapshot', text: report.content })
-          send(id, { type: 'run_completed' })
-        } else
-          send(id, { type: 'run_failed', error: 'No saved report was found in this conversation.' })
-        send(id, { type: 'connection_changed', state: 'connected' })
-        replaceSessions((items) =>
-          items.map((item) => (item.id === id ? { ...item, loaded: true } : item)),
-        )
+        let previousId: string | undefined
+        const restoredSessions: Session[] = []
+        for (const [index, { report, query }] of reports.entries()) {
+          const turnId = index === reports.length - 1 ? id : id + ':turn:' + index
+          send(turnId, {
+            type: 'run_started',
+            query,
+            at: Date.parse(session.createdAt ?? '') || Date.now(),
+          })
+          send(turnId, { type: 'run_metadata', threadId: session.backendId })
+          const adapter = createAdapter(turnId, emit, 0, (event) => make(turnId, event))
+          for (const event of report?.activity ?? []) {
+            const raw = object(event)
+            adapter({ type: raw.event ? 'deep_research_progress' : 'progress', data: raw })
+          }
+          for (const source of report?.sources ?? []) adapter({ type: 'sources', data: source })
+          if (report) {
+            send(turnId, { type: 'report_snapshot', text: report.content })
+            send(turnId, { type: 'run_completed' })
+          } else
+            send(turnId, {
+              type: 'run_failed',
+              error:
+                'No saved answer is available for this question. Earlier answers belong to their original questions.',
+            })
+          send(turnId, { type: 'connection_changed', state: 'connected' })
+          restoredSessions.push({
+            ...session,
+            id: turnId,
+            loaded: true,
+            previousId,
+            conversationMode: report?.agent_name === 'deep_research_report' ? 'research' : 'chat',
+          })
+          previousId = turnId
+        }
+        replaceSessions((items) => [
+          ...items.filter((item) => !restoredSessions.some((restored) => restored.id === item.id)),
+          ...restoredSessions,
+        ])
       } catch {
         send(id, {
           type: 'connection_changed',
@@ -408,6 +473,41 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
       flush()
     },
     [send, emit, make, replaceSessions, flush],
+  )
+  const steer = useCallback(
+    async (id: string, question: string) => {
+      const state = snapshot(id)
+      if (state.status !== 'running' || !state.threadId || !state.backendRunId)
+        throw new Error('This run is no longer accepting questions.')
+      const response = await fetch(getApiUrl('/deep-research/steer'), {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          thread_id: state.threadId,
+          run_id: state.backendRunId,
+          question: question.trim(),
+        }),
+      })
+      if (!response.ok) {
+        if (response.status === 401) handleUnauthorized()
+        const detail = object(await response.json().catch(() => ({}))).detail
+        throw new Error(
+          typeof detail === 'string' ? detail : 'Could not add the question. Please try again.',
+        )
+      }
+      const queued = z
+        .object({ current_question: z.number().int().positive(), question: z.string() })
+        .parse(await response.json())
+      send(id, {
+        type: 'plan_item_updated',
+        itemId: 'q' + queued.current_question,
+        text: queued.question,
+        status: 'queued',
+        message: 'Added to this research run',
+      })
+      flush()
+    },
+    [snapshot, send, flush],
   )
   const newResearch = useCallback(() => setSelectedId(''), [])
   return {
@@ -420,6 +520,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
     storageWarning,
     start,
     approve,
+    steer,
     cancel,
     resume,
     select,

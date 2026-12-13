@@ -1,12 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { getCurrentUser } from './api/auth'
 import { Login, userSchema, type User } from './features/research/Login'
-import Workspace from './features/research/Workspace'
+const Workspace = lazy(() => import('./features/research/Workspace'))
 import { PaneBoundary } from './features/research/primitives'
-const NormalChat = lazy(async () => {
-  await import('./app.css')
-  return import('./App.jsx')
-})
 export default function App() {
   const params = new URLSearchParams(location.search)
   const mock =
@@ -14,14 +10,6 @@ export default function App() {
     (import.meta.env.DEV ||
       import.meta.env.MODE === 'mock' ||
       import.meta.env.VITE_ENABLE_MOCK_REPLAY === 'true')
-  if (params.get('view') !== 'research' && !mock)
-    return (
-      <PaneBoundary name="Chat">
-        <Suspense fallback={<Loading />}>
-          <NormalChat />
-        </Suspense>
-      </PaneBoundary>
-    )
   return <ResearchApp mock={mock} />
 }
 function ResearchApp({ mock }: { mock: boolean }) {
@@ -66,13 +54,15 @@ function ResearchApp({ mock }: { mock: boolean }) {
   if (!mock && !user) return <Login onUser={setUser} />
   return (
     <PaneBoundary name="Research workspace">
-      <Workspace
-        key={mock ? 'mock' : String(user!.id)}
-        mode={mock ? 'mock' : 'live'}
-        owner={mock ? 'demo' : String(user!.id)}
-        username={mock ? 'Research explorer' : user!.username}
-        onLogout={logout}
-      />
+      <Suspense fallback={<Loading />}>
+        <Workspace
+          key={mock ? 'mock' : String(user!.id)}
+          mode={mock ? 'mock' : 'live'}
+          owner={mock ? 'demo' : String(user!.id)}
+          username={mock ? 'Research explorer' : user!.username}
+          onLogout={logout}
+        />
+      </Suspense>
     </PaneBoundary>
   )
 }

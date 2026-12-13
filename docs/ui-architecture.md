@@ -2,13 +2,13 @@
 
 ## Repository decisions and milestones
 
-The inspected repository uses React 19, Vite 8, Tailwind 4, JavaScript hooks, authenticated fetch POST SSE, and react-markdown. The research workspace keeps that stack, authentication helpers, API URL configuration and conversation endpoints. New research code uses strict TypeScript. Normal chat is the default view and is also available at `?view=chat`; it is lazy loaded with its existing styles. A visible Chat / Deep research switch opens the research workspace at `?view=research`. Switching carries an unsent question in the URL. The existing composer research selector opens this workspace as well.
+The inspected repository uses React 19, Vite 8, Tailwind 4, JavaScript hooks, authenticated fetch POST SSE, and react-markdown. The research workspace keeps that stack, authentication helpers, API URL configuration and conversation endpoints. New research code uses strict TypeScript. Chat and Deep research share one mounted workspace, one design system, one authentication flow and one mode selector. Chat is the default; `?view=chat` and `?view=research` initialize the selected mode. Mode buttons update local state and replace the URL without navigating. The selected mode applies to the next message; current research continues until it finishes or the user stops it. Drafts stay in memory. Legacy App.jsx and its stylesheet are no longer mounted.
 
 Six implementation milestones:
 1. Design tokens and responsive three-pane shell.
 2. Validated events, pure reducer, SSE adapter and timed mock stream.
 3. Live timeline, plan checklist, parallel tools and inspector primitives.
-4. Sanitized report, citations, source previews and exports.
+4. Sanitized report, citations, source previews and Markdown copying.
 5. Authenticated integration, history, explicit states, themes and responsive accessibility.
 6. Regression tests, browser screenshots, visual review and production checks.
 
@@ -20,13 +20,16 @@ All feature code is in `frontend/src/features/research/`.
 | --- | --- |
 | model.ts | Zod discriminated event union, inferred types, pure run reducer, URL normalization and citation selectors |
 | transport.ts | Incremental SSE parser, authenticated requests, legacy backend adapter and optional GET replay transport |
-| useResearch.ts | Per-session event delivery, 50ms batching, abort ownership, approval requests, history and checkpoints |
+| useResearch.ts | Per-turn event delivery, 50ms batching, abort ownership, edited approval requests, live steering, full conversation history and checkpoints |
 | Workspace.tsx | Pane composition, UI selection, theme, responsive dialogs and scroll-follow behavior |
-| ModeSwitcher.tsx | Explicit Chat / Deep research navigation and unsent question transfer |
+| ModeSwitcher.tsx | One in-place Chat / Deep research selector; never unmounts the stream owner |
+| PastTurn.tsx | Memoized earlier conversation turns with stable citation/inspector callbacks; old reports do not reparse on every new token |
+| ChatActivity.tsx / Composer.tsx | Compact chat work disclosures, measured usage and a shared follow-up composer |
+| ResearchControls.tsx | Editable plan questions, add/remove controls, validation, approval and live steering with failed-task retry |
 | NewResearch.tsx | Query composer, example prompts and explicit mock replay controls |
 | RunHeader.tsx / RunNotices.tsx | Real counters, elapsed time, cancellation, failures, rate limits and connection states |
-| Timeline.tsx / ToolCard.tsx | Observed phases, plan checklist, overlapping calls, honest error history and expandable tool output |
-| Report.tsx / Citation.tsx | Markdown AST citation transform, sanitized report, hover previews, source selection and exports |
+| Timeline.tsx / ToolCard.tsx | Observed phases, overlapping calls, honest error history and expandable tool input/output |
+| Report.tsx / Citation.tsx | Markdown AST citation transform, sanitized report, hover previews, source selection and Markdown copying |
 | Sources.tsx | Searchable evidence list, claim-specific supporting passage and raw tool inspector |
 | Sidebar.tsx | Searchable sessions grouped by local calendar dates |
 | VirtualList.tsx | Measured TanStack virtualization for more than 100 calls or sources |
@@ -34,7 +37,7 @@ All feature code is in `frontend/src/features/research/`.
 | JsonView.tsx | Lazy, syntax-highlighted JSON rendered as React nodes |
 | fixtures.ts | Timed three-minute research fixture and abortable replay |
 | research.css | Shared light/dark palette, spacing, typography, radii, shadows and base layout |
-| features.css / workspace.css | Activity, evidence, report, responsive and print styles |
+| features.css / workspace.css / conversation.css | Activity, evidence, report, responsive and print styles |
 
 CSS loads in that order from main.tsx so feature and responsive rules override the base shell predictably. Colors are tokens, with one indigo accent and restrained semantic status colors. UI typography uses Inter when installed and a local system fallback. Report text uses a maximum 70-character reading width.
 
@@ -52,6 +55,8 @@ flowchart LR
   Reducer --> Evidence[Sources and inspector]
   Reducer --> Checkpoint[Owner-scoped local checkpoint]
 ```
+
+Each turn has its own event-derived run. Session metadata links previousId to earlier turns; the sidebar presents the latest turn for a conversation while earlier queries, answers, activity and metrics remain inspectable. Follow-ups retain the backend conversation thread_id. New conversations use a new thread. Source and tool selection resets when changing turns to prevent evidence from a prior topic appearing as current evidence.
 
 Run state is derived from events. UI-only concerns such as a selected source, inspector tab, draft, theme and collapsed panes stay outside the reducer. Session list metadata and history loading errors are separate from a run.
 
@@ -101,6 +106,9 @@ The compatibility adapter generates session-local IDs and receive-order sequence
 | synthesis_started | Synthesizing phase |
 | report_token / token | report_delta and Writing when first report content arrives |
 | deep_research_complete | Authoritative report_snapshot and terminal state |
+| progress agent_start/complete/error | Brief recorded work updates; never private chain-of-thought |
+| usage | usage_updated with input/output/cache totals reported by the supervisor model |
+| chat_complete | Explicit normal-chat completion; successful EOF remains compatible with older backends |
 | error / HTTP 429 | run_failed, optionally rateLimited |
 
 A legacy phase is labeled as inferred when derived from a tool or workflow event. The stepper marks only observed phases complete. Simultaneous or overlapping tool intervals render as a parallel group. The UI does not turn a list of calls into invented sequential progress.
@@ -113,19 +121,19 @@ Sources deduplicate by normalized URL, removing fragments and known tracking par
 
 Bare [n] citations resolve only from an explicit citation_added event or an explicit Markdown reference/numbered link containing the source URL. Search result indexes restart on each search and are never treated as global citation numbers. Exact report URL links can match known sources without inventing a passage.
 
-Unresolved numbers remain reserved and get a visible pending-source fallback. Discovery-order numbering cannot silently claim an unresolved citation. The report and exports include a Sources section with every citation number, including multiple numbers referring to one canonical source. Clicking a particular claim selects its corresponding passage, rather than always showing the first passage attached to that source.
+Unresolved numbers remain reserved and get a visible pending-source fallback. Discovery-order numbering cannot silently claim an unresolved citation. The report and copied Markdown include a Sources section with every citation number, including multiple numbers referring to one canonical source. Clicking a particular claim selects its corresponding passage, rather than always showing the first passage attached to that source.
 
 Supporting passages are shown only when provided. Search snippets are labeled retrieved excerpts; absence of claim-level support is explicit. The interface does not invent confidence scores, publication dates, HTTP statuses, token counts, favicons or source assessments. Missing favicons use a local icon fallback.
 
 Markdown passes through react-markdown and rehype-sanitize, with HTML skipped. Citation transforms operate on Markdown text nodes and skip code. Raw model HTML is never injected. Source URLs require HTTP(S). External links use a new tab and rel="noopener noreferrer". Remote report images are not loaded.
 
-Markdown export preserves citation text and reference definitions. PDF export opens the browser print/save-to-PDF flow with report-focused print styles; it does not use a server PDF service.
+Copy Markdown preserves citation text and reference definitions. Download and Print controls were removed from both modes at the user’s request.
 
 ## Interaction, states and performance
 
 Desktop has three panes. Tablet hides sessions behind a focus-managed dialog and keeps the evidence panel. Mobile uses one main column and a bottom source/inspector sheet. Modal focus returns to the invoking control. Inspector tabs, native tool disclosures, citations and controls support keyboard operation; status announcements use a concise polite live region. There are visible focus rings, a skip link, semantic lists and reduced-motion rules.
 
-The empty view provides query examples. Connecting uses skeletons. Running, awaiting approval, 30+ minute runs, partial reports, cancellation, failure, rate limits, offline/interrupted/reconnecting, empty sources and large reports have explicit content. Failed and cancelled runs keep their completed work and exports. Browser-initiated cancellation is labeled unconfirmed unless the backend acknowledges it.
+The empty view provides query examples. Connecting uses skeletons. Running, awaiting approval, 30+ minute runs, partial reports, cancellation, failure, rate limits, offline/interrupted/reconnecting, empty sources and large reports have explicit content. Failed and cancelled runs keep their completed work and Markdown copying. Browser-initiated cancellation is labeled unconfirmed unless the backend acknowledges it.
 
 Scroll-follow stops when the user reads earlier content. Jump to latest restores it. Sources and inspector have their own scrolling and isolated error boundaries.
 
@@ -144,7 +152,15 @@ Development React Profiler samples appear as Performance entries named research-
 
 ## Backend additions still needed
 
-No backend files were changed. The frontend works against the existing planning/approval and conversation endpoints; these additions are needed to close the remaining server guarantees:
+Backend changes in this revision:
+- Chat context is built from visible user/final-assistant messages once. Stored internal subagent findings are excluded.
+- The normal supervisor and web/news/research/arXiv task agents explicitly disable checkpoint inheritance. The database preserves conversational context; old execution tasks and tool calls cannot be replayed into a new question.
+- The supervisor prompt prioritizes the latest user question when topics change.
+- Normal chat emits chat_complete and actual supervisor model input/output/cached token usage when the provider supplies it. Structured message blocks stream only public text, excluding private reasoning.
+- Search source events include the retrieved excerpt. The frontend labels these excerpts separately from exact claim-level supporting passages.
+- Existing research planning, approval and steering endpoints are reused. Approval submits edited questions; steering sends thread_id, run_id and question and adds the acknowledged task to the same event-derived plan.
+
+These additions are still needed to close the remaining server guarantees:
 
 | Gap | Minimal change |
 | --- | --- |
@@ -153,10 +169,10 @@ No backend files were changed. The frontend works against the existing planning/
 | Exact claim support | Emit citation_added with number, canonical source ID/URL, claimId and exact retrieved passage during synthesis. Preserve these mappings in stored history. |
 | Unambiguous tool correlation | Include tool_call_id, question_id and attempt in custom tool events as well as outer workflow events. Current fallback correlation cannot distinguish all concurrent same-name calls without IDs. |
 | Confirmed cancellation | Add an owner-scoped cancel endpoint and terminal run_cancelled acknowledgement, including cancellation of child tasks and saved partial work. |
-| Complete telemetry | Supply usage_updated totals, real HTTP status, publication dates and optional source assessments. Emit short reasoning_summary events if summaries are desired; raw question tokens are not presented as private reasoning. |
+| Complete telemetry | Supply all-agent usage and billing totals, real HTTP status, publication dates and optional source assessments. Current chat telemetry is explicitly labeled assistant model usage; costs and missing model usage are never fabricated. Emit short reasoning_summary events if summaries are desired; raw question tokens are not presented as private reasoning. |
 | Complete historical replay | Persist the approved plan, canonical event stream, citation mappings and terminal timestamps alongside reports. Current history cannot reconstruct telemetry never saved by the backend. |
 
-The frontend offers GET replay only when the backend advertises it and validates the replay URL against the configured API origin before attaching credentials. It never automatically repeats a creation POST to reconnect. A legacy stream interruption preserves its checkpoint and explains that retry starts a new attempt.
+The frontend offers GET replay only when the backend advertises it and validates the replay URL against the configured API origin before attaching credentials. It never automatically repeats a creation POST to reconnect. A legacy network interruption or full page reload preserves its checkpoint and explains that retry starts a new attempt. Switching modes or selecting another conversation does not close the connection or require backend resume.
 
 ## Running locally
 
@@ -194,11 +210,14 @@ Install the Playwright browser with `npm exec playwright install chromium` when 
 
 Verified in this workspace:
 
-- 26 unit/component tests: deterministic replay, duplicate/out-of-order events, failure, cancellation, resume, source aliases, rigorous citation numbering, claim-specific passage selection, unsafe Markdown and SSE parsing/correlation.
-- 15 Playwright tests: run/timeline/citation/export, actual PDF file generation, cancellation, authenticated planning/approval contract, rate limits, network loss, checkpoint reopening, 150-item virtualization, normal-chat mode and round-trip draft switching on desktop/mobile, plus desktop/tablet/mobile in light/dark.
+- 33 unit/component tests: deterministic replay, duplicate/out-of-order events, failure, cancellation, resume, source aliases, rigorous citation numbering, claim-specific passage selection, unsafe Markdown, SSE parsing/correlation, chat usage/completion, edited plan approval, question limits and steering rejection.
+- 19 Playwright tests cover run/timeline/citation/copy controls, absence of Download/Print, cancellation, authenticated planning/approval, edited plans, live steering, rate limits, network loss, checkpoint reopening, virtualization, new-topic isolation, unanswered history turns and actual stream continuity while switching modes. Normal chat and research screenshots cover desktop/tablet/mobile in light/dark.
 - Screenshot review at 1440x1000, 900x1100 and 390x844. Corrected narrow phase overflow, mobile text spacing and competing citation popover/source-sheet behavior.
-- No app console warnings/errors in the successful full research/export browser flow.
+- Four Python regressions cover visible chat context, current-query stream isolation, fresh executions, actual model usage and public-text-only streaming. Run with `python -B -m unittest api.service.test_chat_context -v`.
+- No app console warnings/errors in the successful research/citation browser flow.
 
-Local review artifacts are in frontend/artifacts/screenshots/ (16 images, including normal chat on desktop and mobile) and frontend/artifacts/research-report.pdf. Playwright HTML reports and traces live under its ignored report directories. They are intentionally excluded from Git.
+Local screenshots for both modes at desktop, tablet and mobile sizes in light/dark themes are in frontend/artifacts/screenshots/. Playwright HTML reports and traces live under its ignored report directories. These review artifacts are intentionally excluded from Git. Download and Print are absent from the application.
 
-Real provider/database execution was not verified with an authenticated backend account. Browser integration tests intercept the existing endpoints with contract fixtures; they verify the real client transport and approval behavior, not provider availability. Server-side resume, exact live claim passages, usage totals and acknowledged cancellation require the additions above.
+Real provider/database execution was not verified with an authenticated backend account. Browser integration tests intercept the existing endpoints with contract fixtures; they verify the real client transport and approval behavior, not provider availability. Server-side resume, exact live claim passages, all-agent usage totals and acknowledged cancellation require the additions above.
+
+Normal chat presents a compact “Worked for…” disclosure above the answer, expandable tool cards with actual inputs/output previews, source chips and optional input/output/cache counts. The evidence pane starts collapsed in chat and opens from a citation or inspector action. Empty or unavailable token/cost counters are omitted from the normal-chat summary. Research retains its full phase stepper, editable plan and live timeline in the same shell.

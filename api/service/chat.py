@@ -17,6 +17,7 @@ from agents.supervisor_agent import (
 )
 from api.schemas.chat import ChatRequest, ChatResponse
 from config import POSTGRES_URI
+from api.service.chat_context import conversation_messages
 from db.database import (
     async_save_message,
     create_conversation,
@@ -85,10 +86,7 @@ async def create_chat_response(
         user_id,
     )
 
-    messages = [
-        *previous_messages,
-        {"role": "user", "content": request.message},
-    ]
+    messages = conversation_messages(previous_messages, request.message)
 
     async with AsyncPostgresSaver.from_conn_string(
         POSTGRES_URI
@@ -97,7 +95,7 @@ async def create_chat_response(
         await checkpointer.setup()
 
         supervisor_agent = create_supervisor_agent(
-            checkpointer,
+            False,  # History comes from the DB; do not inherit an older execution checkpoint.
             user_name=user_name,
         )
 
@@ -138,10 +136,7 @@ async def create_chat_stream(
     http_request: Request,
 ):
 
-    messages = [
-        *previous_messages,
-        {"role": "user", "content": request.message},
-    ]
+    messages = conversation_messages(previous_messages, request.message)
 
     yield (
         f"data: {json.dumps({'type': 'thread_id', 'data': thread_id})}\n\n"
@@ -155,6 +150,7 @@ async def create_chat_stream(
         reply = "Hello! What would you like to explore?"
         await async_save_message(thread_id=thread_id, user_id=user_id, role="assistant", content=reply, agent_name=None)
         yield encode_stream_event({"type": "token", "data": reply})
+        yield encode_stream_event({"type": "chat_complete", "data": {}})
         return
 
     async with AsyncPostgresSaver.from_conn_string(
@@ -222,7 +218,7 @@ async def create_chat_stream(
 
         # NORMAL CHAT EXECUTION
         supervisor_agent = create_supervisor_agent(
-            checkpointer,
+            False,  # History comes from the DB; do not inherit an older execution checkpoint.
             user_name=user_name,
         )
 
@@ -267,6 +263,9 @@ async def create_chat_stream(
                     ):
                         retrieved_sources.append(source_event)
 
+                if event["type"] == "usage":
+                    activity_events.append({"event_type": "usage", **event["data"]})
+
                 if event["type"] == "token":
                     token = event["data"]
                     final_answer += token
@@ -297,3 +296,4 @@ async def create_chat_stream(
                 activity=activity_events,
                 sources=retrieved_sources,
             )
+        yield encode_stream_event({"type": "chat_complete", "data": {}})

@@ -341,14 +341,61 @@ export function createAdapter(
         break
       case 'progress':
         if (text(data.event_type).startsWith('tool_')) tool(data, 'root', at)
-        else if (data.event_type === 'reasoning_summary')
-          push({ type: 'reasoning_summary', text: text(data.message) }, at)
+        else if (
+          ['reasoning_summary', 'agent_start', 'agent_complete', 'agent_error'].includes(
+            text(data.event_type),
+          )
+        )
+          push(
+            {
+              type: 'reasoning_summary',
+              text:
+                text(data.message) +
+                (data.event_type === 'agent_start' &&
+                data.agent !== 'supervisor_agent' &&
+                text(data.task)
+                  ? ': ' + text(data.task)
+                  : ''),
+            },
+            at,
+          )
+        else if (
+          data.event_type === 'usage' &&
+          numeric(data.input_tokens) !== undefined &&
+          numeric(data.output_tokens) !== undefined
+        )
+          push(
+            {
+              type: 'usage_updated',
+              tokens: Number(data.input_tokens) + Number(data.output_tokens),
+              inputTokens: data.input_tokens,
+              outputTokens: data.output_tokens,
+              cachedInputTokens: numeric(data.cached_input_tokens),
+            },
+            at,
+          )
         break
       case 'sources':
         source(wire.data, 'root', at)
         break
+      case 'usage':
+        if (numeric(data.input_tokens) !== undefined && numeric(data.output_tokens) !== undefined)
+          push(
+            {
+              type: 'usage_updated',
+              tokens: Number(data.input_tokens) + Number(data.output_tokens),
+              inputTokens: data.input_tokens,
+              outputTokens: data.output_tokens,
+              cachedInputTokens: numeric(data.cached_input_tokens),
+            },
+            at,
+          )
+        break
       case 'token':
         push({ type: 'report_delta', text: text(wire.data, text(data.content)) }, at)
+        break
+      case 'chat_complete':
+        push({ type: 'run_completed' }, at)
         break
       case 'deep_research_complete':
         if (typeof data.final_report === 'string')

@@ -1,6 +1,5 @@
 import json
 from langchain.agents import create_agent
-from langgraph.checkpoint.memory import InMemorySaver
 from langchain.tools import ToolRuntime, tool
 from langchain.agents.middleware import ToolCallLimitMiddleware
 from prompts import ARXIV_AGENT_PROMPT
@@ -11,14 +10,14 @@ from db.database import async_save_tool_call
 with open("descriptions.json", "r", encoding="utf-8") as f:
     descriptions = json.load(f)
 
-checkpointer = InMemorySaver()
 
 arxiv_agent = create_agent(
     model=model,
     tools=[arxiv_search],
     system_prompt=ARXIV_AGENT_PROMPT,
     name="arxiv_agent",
-    checkpointer=checkpointer,
+    # Each delegated task receives only its explicit query; no previous task state.
+    checkpointer=False,
     middleware=[
         ToolCallLimitMiddleware(
             run_limit=3,

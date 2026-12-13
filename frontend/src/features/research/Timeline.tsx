@@ -1,13 +1,5 @@
 import { memo, useMemo } from 'react'
-import {
-  Check,
-  CheckCircle2,
-  Circle,
-  GitBranch,
-  ListChecks,
-  MessageSquareText,
-  TriangleAlert,
-} from 'lucide-react'
+import { Check, GitBranch, MessageSquareText } from 'lucide-react'
 import { phases, type RunState, type Source, type Tool } from './model'
 import { ToolCard } from './ToolCard'
 import { VirtualList } from './VirtualList'
@@ -45,81 +37,6 @@ export function PhaseStepper({ state }: { state: RunState }) {
         <span className="phase-note">Phase inferred from received activity</span>
       )}
     </div>
-  )
-}
-export const PlanCard = memo(function PlanCard({
-  state,
-  onApprove,
-  onReject,
-}: {
-  state: RunState
-  onApprove: () => void
-  onReject: () => void
-}) {
-  if (!state.plan.length && !['running', 'awaiting_approval'].includes(state.status))
-    return <div className="plan-unavailable">No research plan was returned for this run.</div>
-  if (!state.plan.length)
-    return (
-      <div className="plan-card">
-        <div className="section-title">
-          <ListChecks size={17} />
-          <strong>Building a research plan</strong>
-        </div>
-        <div className="skeleton" />
-        <div className="skeleton short" />
-      </div>
-    )
-  const completed = state.plan.filter((item) => item.status === 'success').length
-  return (
-    <details
-      className="plan-card"
-      open={state.status === 'awaiting_approval' || state.status === 'running'}
-    >
-      <summary>
-        <ListChecks size={17} />
-        <strong>Research plan</strong>
-        <span className="muted">
-          {completed}/{state.plan.length} explored
-        </span>
-        <Chevron />
-      </summary>
-      <ol className="plan-list">
-        {state.plan.map((item) => (
-          <li key={item.id} className={'plan-' + item.status}>
-            {item.status === 'success' ? (
-              <CheckCircle2 size={16} />
-            ) : ['error', 'retrying'].includes(item.status) ? (
-              <TriangleAlert size={16} />
-            ) : (
-              <Circle size={16} />
-            )}
-            <span>
-              {item.text}
-              {item.message && <small>{item.message}</small>}
-            </span>
-            <span className="sr-only">{item.status}</span>
-          </li>
-        ))}
-      </ol>
-      {state.status === 'awaiting_approval' && (
-        <div className="approval-actions">
-          <p>Review the plan before the agent starts its research.</p>
-          <button className="primary" onClick={onApprove}>
-            Approve & start research
-          </button>
-          <button className="secondary" onClick={onReject}>
-            Decline plan
-          </button>
-        </div>
-      )}
-    </details>
-  )
-})
-function Chevron() {
-  return (
-    <span className="plan-chevron" aria-hidden="true">
-      ⌄
-    </span>
   )
 }
 export function groupTools(tools: Tool[]): { id: string; tools: Tool[] }[] {
@@ -228,15 +145,19 @@ export const Timeline = memo(function Timeline({
         <details className="reasoning-summary">
           <summary>
             <MessageSquareText size={15} />
-            <strong>Agent summaries</strong>
-            <span className="muted">{state.summaries.length} updates</span>
+            <strong>Work updates</strong>
+            <span className="muted">
+              {state.summaries.length} {state.summaries.length === 1 ? 'update' : 'updates'}
+            </span>
           </summary>
           <ul>
             {state.summaries.map((summary) => (
               <li key={summary.id}>{summary.text}</li>
             ))}
           </ul>
-          <p className="muted">Only summaries explicitly supplied by the agent are shown.</p>
+          <p className="muted">
+            Recorded status updates and brief summaries supplied by the agent.
+          </p>
         </details>
       )}
     </section>

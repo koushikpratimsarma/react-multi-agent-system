@@ -1,6 +1,5 @@
 import json
 from langchain.agents import create_agent
-from langgraph.checkpoint.memory import InMemorySaver
 from langchain.tools import ToolRuntime, tool
 from langchain.agents.middleware import ToolCallLimitMiddleware
 from config import model
@@ -8,14 +7,14 @@ from prompts import NEWS_AGENT_PROMPT
 from tools.exa_news_search import exa_news_search
 from db.database import async_save_tool_call
 
-checkpointer = InMemorySaver()
 
 news_agent = create_agent(
     model=model,
     tools=[exa_news_search],
     system_prompt=NEWS_AGENT_PROMPT,
     name="news_agent",
-    checkpointer=checkpointer,
+    # Each delegated task receives only its explicit query; no previous task state.
+    checkpointer=False,
     middleware=[
         ToolCallLimitMiddleware(
             run_limit=3,

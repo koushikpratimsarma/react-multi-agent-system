@@ -407,6 +407,11 @@ Use for:
 
 # ROUTING POLICY
 
+The latest user message is the active task. Earlier conversation is context only.
+When the user changes topics, answer the new question and do not continue research
+on an earlier topic. Delegate only tasks needed for the latest question. Reuse prior
+findings only when the user explicitly refers to them or asks a follow-up.
+
 Determine the complexity and primary intent of the user's request.
 
 Route to exactly one specialized agent unless the architecture

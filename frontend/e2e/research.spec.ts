@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 async function mockRun(page: Page) {
   await page.goto('/?mock=1&speed=30')
   await page
@@ -8,7 +8,7 @@ async function mockRun(page: Page) {
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
   await expect(page.locator('.run-status.completed')).toBeVisible()
 }
-test('mock run shows parallel work, retry evidence, citation selection and exports', async ({
+test('mock run shows parallel work, retry evidence, citations and copy controls', async ({
   page,
 }) => {
   const errors: string[] = []
@@ -28,22 +28,9 @@ test('mock run shows parallel work, retry evidence, citation selection and expor
   await expect(page.locator('.inspector-pane [data-source-id="epa"]')).toHaveClass(/selected/)
   await expect(page.getByText('EXACT SUPPORTING PASSAGE')).toBeVisible()
   await page.keyboard.press('Escape')
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export Markdown', exact: true }).click()
-  const exported = await download
-  expect(exported.suggestedFilename()).toBe('research-report.md')
-  const path = await exported.path()
-  expect(await readFile(path!, 'utf8')).toContain('[1]')
-  await page.evaluate(() => {
-    window.print = () => {
-      document.documentElement.dataset.printRequested = 'true'
-    }
-  })
-  await page.getByRole('button', { name: 'Export PDF', exact: true }).click()
-  await expect(page.locator('html')).toHaveAttribute('data-print-requested', 'true')
-  await mkdir('artifacts', { recursive: true })
-  await page.pdf({ path: 'artifacts/research-report.pdf', format: 'A4', printBackground: true })
-  expect((await readFile('artifacts/research-report.pdf')).subarray(0, 4).toString()).toBe('%PDF')
+  await expect(page.getByRole('button', { name: 'Export Markdown', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Export PDF', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Copy Markdown', exact: true })).toBeVisible()
   const timings = await page.evaluate(() =>
     performance.getEntriesByName('research-render').map((entry) => entry.duration),
   )

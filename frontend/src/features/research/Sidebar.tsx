@@ -31,6 +31,7 @@ export function Sidebar({
   historyError,
   onReload,
   mock,
+  newLabel,
 }: {
   sessions: Session[]
   runs: Record<string, RunState>
@@ -44,6 +45,7 @@ export function Sidebar({
   historyError: string
   onReload: () => void
   mock: boolean
+  newLabel: string
 }) {
   const [search, setSearch] = useState('')
   const groups = useMemo(() => {
@@ -69,7 +71,8 @@ export function Sidebar({
         </button>
       </div>
       <button className="primary new-research" onClick={onNew}>
-        <Plus size={16} /> New research<span className="keyboard-hint">N</span>
+        <Plus size={16} /> {newLabel}
+        <span className="keyboard-hint">N</span>
       </button>
       <label className="search-field">
         <Search size={15} />
