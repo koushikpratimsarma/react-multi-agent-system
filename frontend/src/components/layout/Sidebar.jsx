@@ -1,33 +1,38 @@
+import { LoaderCircle, Search } from 'lucide-react'
+
 
 function Sidebar({
   handleNewChat,
   chats,
   currentChatId,
+  activeStreams = {},
   handleSelectChat,
   openMenuChatId,
   setOpenMenuChatId,
   handleDeleteChat,
   user,
   handleLogout,
+  mobileOpen = false,
+  onMobileClose = () => {},
 }) {
   return (
-    <aside className="flex w-64 flex-col border-r border-gray-800 bg-gray-900">
+    <aside className={`app-sidebar flex w-64 flex-col border-r border-gray-800 bg-gray-900 ${mobileOpen ? 'mobile-open' : ''}`}>
       {/* App Header */}
       <div className="flex items-center gap-3 border-b border-gray-800 p-4">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 font-bold">
-          AI
+        <div className="brand-mark flex h-9 w-9 items-center justify-center rounded-lg font-bold">
+          <Search size={17} strokeWidth={1.8} />
         </div>
 
-        <h1 className="text-lg font-semibold">
-          Research Assistant
+        <h1 className="text-sm font-semibold tracking-tight">
+          Research <span className="font-normal text-gray-500">Assistant</span>
         </h1>
       </div>
 
       {/* New Chat Button */}
       <div className="p-4">
         <button
-          onClick={handleNewChat}
-          className="w-full rounded-lg border border-gray-700 px-4 py-3 text-left text-sm transition hover:bg-gray-800"
+          onClick={() => { handleNewChat(); onMobileClose() }}
+          className="new-chat-button w-full rounded-lg border border-gray-700 px-4 py-3 text-left text-sm transition hover:bg-gray-800"
         >
           + New Chat
         </button>
@@ -50,7 +55,7 @@ function Sidebar({
               }`}
             >
               <button
-                onClick={() => handleSelectChat(chat.id)}
+                onClick={() => { handleSelectChat(chat.id); onMobileClose() }}
                 className={`min-w-0 flex-1 truncate px-3 py-2 text-left text-sm ${
                   chat.id === currentChatId
                     ? 'text-white'
@@ -59,6 +64,8 @@ function Sidebar({
               >
                 {chat.title}
               </button>
+
+              {activeStreams[chat.id] && <span className="shrink-0 text-blue-300" title="Generating response" aria-label="Generating response"><LoaderCircle size={14} className="animate-spin" /></span>}
 
               {/* Three-dot Menu */}
               <button

@@ -99,6 +99,18 @@ export async function streamChat({
 }
 
 
+export async function steerDeepResearch({ threadId, runId, question }) {
+  const response = await fetch(getApiUrl('/deep-research/steer'), {
+    method: 'POST', headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ thread_id: threadId, run_id: runId, question }),
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new Error(error.detail || 'Could not add the question.')
+  }
+  return response.json()
+}
+
 export async function approveDeepResearch({
   threadId,
   approved,

@@ -320,7 +320,7 @@ function ActivityTimeline({ activity = [], task = '' }) {
   )
 
   return (
-    <div className="mb-4 overflow-hidden rounded-xl border border-gray-700/80 bg-gray-900/70">
+    <div className="activity-card animate-fade-up mb-4 overflow-hidden rounded-xl border border-gray-700/80 bg-gray-900/70">
       {/* Timeline Header */}
       <button
         type="button"
@@ -334,14 +334,14 @@ function ActivityTimeline({ activity = [], task = '' }) {
 
           <div className="min-w-0">
             <p className="text-sm font-semibold text-gray-200">
-              Agent Activity
+              Research activity
             </p>
 
-            {/* <p className="text-xs text-gray-500">
-              {totalAgents} agent execution{totalAgents !== 1 ? 's' : ''}
+            <p className="text-xs text-gray-500">
+              {totalAgents} agent{totalAgents !== 1 ? 's' : ''}
               {' · '}
-              {isRunning ? 'Working now' : 'Execution finished'}
-            </p> */}
+              {isRunning ? 'In progress' : 'Complete'}
+            </p>
           </div>
 
           {isRunning && (
@@ -373,11 +373,11 @@ function ActivityTimeline({ activity = [], task = '' }) {
 
           <div className="mb-3 flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Execution Trace
+              Live execution
             </p>
 
             <span className="text-xs text-gray-500">
-              {isRunning ? 'Live updates' : 'Finished'}
+              {isRunning ? 'Streaming updates' : 'Run complete'}
             </span>
           </div>
 

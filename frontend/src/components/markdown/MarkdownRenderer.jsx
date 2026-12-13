@@ -46,6 +46,18 @@ function MarkdownRenderer({ content }) {
             )
           },
 
+          blockquote({ children }) {
+            return <blockquote className="markdown-quote">{children}</blockquote>
+          },
+
+          table({ children }) {
+            return <div className="markdown-table-wrap"><table>{children}</table></div>
+          },
+
+          del({ children }) {
+            return <del className="markdown-deleted">{children}</del>
+          },
+
           ul({ children }) {
             return (
               <ul className="list-disc pl-6 mb-4 space-y-2 text-gray-200">
@@ -76,7 +88,7 @@ function MarkdownRenderer({ content }) {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-blue-400 hover:text-blue-300 underline underline-offset-2"
+                className="markdown-link text-blue-400 hover:text-blue-300 underline underline-offset-2"
               >
                 {children}
               </a>
@@ -85,7 +97,7 @@ function MarkdownRenderer({ content }) {
 
           strong({ children }) {
             return (
-              <strong className="font-semibold text-white">
+              <strong className="markdown-strong font-semibold text-white">
                 {children}
               </strong>
             )

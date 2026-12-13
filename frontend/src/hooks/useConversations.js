@@ -6,12 +6,31 @@ import {
   deleteConversation,
 } from '../api/conversations'
 
+function mapMessages(threadId, messages) {
+  return messages.map((msg, index) => {
+    const isReport = msg.agent_name === 'deep_research_report'
+    return {
+      id: `${threadId}-${index}`,
+      role: msg.role,
+      content: isReport ? '' : msg.content,
+      finalReport: isReport ? msg.content : null,
+      researchStatus: isReport ? 'completed' : undefined,
+      researchProgress: isReport ? msg.activity || [] : [],
+      agent_name: msg.agent_name,
+      activity: isReport ? [] : msg.activity || [],
+      sources: msg.sources || [],
+    }
+  })
+}
+
 function useConversations(user, setMessage) {
+  const [conversationsLoading, setConversationsLoading] = useState(true)
   const [chats, setChats] = useState([
     {
       id: 1,
       title: 'New Conversation',
       messages: [],
+      messagesLoaded: true,
     },
   ])
 
@@ -32,9 +51,18 @@ function useConversations(user, setMessage) {
           thread_id: chat.thread_id,
           title: chat.title,
           messages: [],
+          messagesLoaded: false,
         }))
 
         if (loadedChats.length > 0) {
+          try {
+            const data = await getConversationMessages(loadedChats[0].thread_id)
+            loadedChats[0].messages = mapMessages(loadedChats[0].thread_id, data.messages)
+            loadedChats[0].messagesLoaded = true
+          } catch (error) {
+            console.error('Failed to load conversation messages:', error)
+            loadedChats[0].loadError = true
+          }
           setChats(loadedChats)
           setCurrentChatId(loadedChats[0].id)
         } else {
@@ -42,6 +70,7 @@ function useConversations(user, setMessage) {
             id: `new-${Date.now()}`,
             title: 'New Conversation',
             messages: [],
+            messagesLoaded: true,
           }
 
           setChats([newChat])
@@ -49,6 +78,8 @@ function useConversations(user, setMessage) {
         }
       } catch (error) {
         console.error('Failed to load conversations:', error)
+      } finally {
+        setConversationsLoading(false)
       }
     }
 
@@ -68,6 +99,7 @@ function useConversations(user, setMessage) {
       id: Date.now(),
       title: 'New Conversation',
       messages: [],
+      messagesLoaded: true,
     }
 
     setChats((previousChats) => [
@@ -89,30 +121,27 @@ function useConversations(user, setMessage) {
     )
 
     if (!selectedChat?.thread_id) return
+    // Cached messages may include a live response or an unapproved plan.
+    if (selectedChat.messagesLoaded) return
 
+    setChats((previous) => previous.map((chat) => chat.id === chatId ? { ...chat, loadError: false } : chat))
     try {
       const data = await getConversationMessages(
         selectedChat.thread_id
       )
 
-      const loadedMessages = data.messages.map((msg, index) => ({
-        id: `${selectedChat.thread_id}-${index}`,
-        role: msg.role,
-        content: msg.content,
-        agent_name: msg.agent_name,
-        activity: msg.activity || [],
-        sources: msg.sources || [],
-      }))
+      const loadedMessages = mapMessages(selectedChat.thread_id, data.messages)
 
       setChats((previousChats) =>
         previousChats.map((chat) =>
-          chat.id === chatId
-            ? { ...chat, messages: loadedMessages }
+          chat.id === chatId && !chat.messagesLoaded
+            ? { ...chat, messages: loadedMessages, messagesLoaded: true }
             : chat
         )
       )
     } catch (error) {
       console.error('Failed to load conversation messages:', error)
+      setChats((previous) => previous.map((chat) => chat.id === chatId ? { ...chat, loadError: true } : chat))
     }
   }
 
@@ -144,6 +173,7 @@ function useConversations(user, setMessage) {
           id: Date.now(),
           title: 'New Conversation',
           messages: [],
+          messagesLoaded: true,
         }
 
         setChats([newChat])
@@ -166,6 +196,7 @@ function useConversations(user, setMessage) {
   return {
     chats,
     setChats,
+    conversationsLoading,
     currentChatId,
     setCurrentChatId,
     currentChat,
