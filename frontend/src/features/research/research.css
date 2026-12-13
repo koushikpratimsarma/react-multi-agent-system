@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./features.css";
 :root {
   font-family: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;
@@ -9,7 +10,7 @@
   --warning: #805810; --warning-soft: #fff5db;
   --shadow: 0 12px 40px #17233b14; --radius: 12px; --radius-sm: 8px;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
-  --motion: 180ms; color-scheme: light;
+  --overlay: #00000066; --motion: 180ms; color-scheme: light;
 }
 [data-theme="dark"] {
   --bg: #101216; --surface: #171a20; --subtle: #1e222a; --hover: #282d37;
