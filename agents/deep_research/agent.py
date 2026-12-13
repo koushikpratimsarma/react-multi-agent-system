@@ -155,6 +155,7 @@ async def ask_deep_research_agent(
         "event_type": "agent_complete",
         "agent": "deep_research_agent",
         "message": "Deep research agent completed",
+        "result": final_answer,
     })
 
     return final_answer

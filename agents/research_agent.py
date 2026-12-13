@@ -149,6 +149,7 @@ async def ask_research_agent(messages, runtime: ToolRuntime):
         "event_type": "agent_complete",
         "agent": "research_agent",
         "message": "Research agent completed",
+        "result": final_answer,
     })
 
     return final_answer

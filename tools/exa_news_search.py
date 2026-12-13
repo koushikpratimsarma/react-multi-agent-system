@@ -184,6 +184,7 @@ async def exa_news_search(
             "agent": "news_agent",
             "tool": "exa_news_search",
             "message": "Exa News search completed",
+            "result_summary": str(clean_results)[:4000],
             "result_count": len(results),
         })
         await async_save_tool_call(

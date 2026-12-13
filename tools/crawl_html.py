@@ -185,6 +185,7 @@ async def crawl_html_page(
             "agent": "research_agent",
             "tool": "crawl_html_page",
             "message": "HTML page crawled successfully",
+            "result_summary": str(clean_text)[:4000],
             "title": page_title,
             "url": url,
             "extracted_characters": len(clean_text),

@@ -179,6 +179,7 @@ async def tavily_web_search(
             "agent": "web_agent",
             "tool": "tavily_web_search",
             "message": "Tavily search completed",
+            "result_summary": str(clean_results)[:4000],
             "result_count": len(results),
         })
 

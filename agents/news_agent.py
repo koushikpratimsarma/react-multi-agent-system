@@ -119,6 +119,7 @@ async def ask_news_agent(messages, runtime: ToolRuntime):
         "event_type": "agent_complete",
         "agent": "news_agent",
         "message": "News agent completed",
+        "result": final_answer,
         "has_result": bool(final_answer),
     })
     

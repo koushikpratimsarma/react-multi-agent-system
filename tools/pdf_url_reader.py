@@ -133,6 +133,7 @@ async def extract_pdf_text(
             "agent": "research_agent",
             "tool": "extract_pdf_text",
             "message": "PDF extraction completed",
+            "result_summary": str(full_text)[:4000],
             "url": url,
             "pages_extracted": len(extracted_pages),
             "extracted_characters": len(full_text),

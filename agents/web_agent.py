@@ -124,6 +124,7 @@ async def ask_web_agent(messages, runtime: ToolRuntime):
         "event_type": "agent_complete",
         "agent": "web_agent",
         "message": "Web agent completed",
+        "result": final_answer,
         "has_result": bool(final_answer),
     })
 

@@ -150,6 +150,7 @@ URL: {paper_url}
             "agent": "arxiv_agent",
             "tool": "arxiv_search",
             "message": "arXiv search completed",
+            "result_summary": str(final_answer)[:4000],
             "result_count": len(results),
         })
         # DATABASE
