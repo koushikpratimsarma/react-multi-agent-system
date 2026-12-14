@@ -1,7 +1,5 @@
 # Gyanesh architecture and workflow
 
-This document describes the repository implementation inspected on 2026-12-14. It is for engineers extending, debugging, or deploying the system. Links are relative to the repository root. The active web application uses React/TypeScript and FastAPI; older JSX code and the CLI are separate entry points.
-
 ## 1. System overview
 
 Gyanesh has two user-selected modes:
