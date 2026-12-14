@@ -1,3 +1,4 @@
+import { AGENT_NAME } from './branding'
 import { useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { Sparkles } from 'lucide-react'
@@ -36,8 +37,8 @@ export function Login({ onUser }: { onUser: (user: User) => void }) {
         <span className="hero-symbol">
           <Sparkles size={26} />
         </span>
-        <p className="eyebrow">FOLLOW THE EVIDENCE</p>
-        <h1>{register ? 'Start your research.' : 'Welcome to Research.'}</h1>
+
+        <h1>{register ? 'Start your research.' : 'Welcome to ' + AGENT_NAME + '.'}</h1>
         <p className="muted">Clear answers. A visible path to every finding.</p>
         <form onSubmit={submit}>
           <label htmlFor="username">Username</label>
@@ -77,11 +78,6 @@ export function Login({ onUser }: { onUser: (user: User) => void }) {
         >
           {register ? 'Already have an account? Sign in' : 'New here? Create an account'}
         </button>
-        {import.meta.env.DEV && (
-          <a className="mock-link" href="?mock=1">
-            Explore the mock research replay
-          </a>
-        )}
       </div>
     </main>
   )

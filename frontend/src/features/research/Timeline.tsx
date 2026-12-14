@@ -1,3 +1,4 @@
+import { activityText } from './activityPresentation'
 import { memo, useMemo } from 'react'
 import { Check, GitBranch, MessageSquareText } from 'lucide-react'
 import { phases, type RunState, type Source, type Tool } from './model'
@@ -39,7 +40,7 @@ export function PhaseStepper({ state }: { state: RunState }) {
     </div>
   )
 }
-export function groupTools(tools: Tool[]): { id: string; tools: Tool[] }[] {
+function groupTools(tools: Tool[]): { id: string; tools: Tool[] }[] {
   const sorted = [...tools].sort((a, b) => (a.startedAt ?? Infinity) - (b.startedAt ?? Infinity))
   const groups: { id: string; tools: Tool[] }[] = []
   for (const tool of sorted) {
@@ -99,7 +100,7 @@ export const Timeline = memo(function Timeline({
       <div className="section-title">
         <span className={'activity-dot ' + (state.status === 'running' ? 'is-live' : '')} />
         <h2>Activity</h2>
-        <span className="muted">{tools.length} tool calls</span>
+        <span className="muted">{tools.length} steps</span>
         <span className="section-hint">A visible trail from question to answer</span>
       </div>
       {!tools.length && (
@@ -108,8 +109,8 @@ export const Timeline = memo(function Timeline({
             {state.status === 'awaiting_approval'
               ? 'Research begins after you approve the plan.'
               : state.status === 'running'
-                ? 'Waiting for the first tool call. Every received step will appear here.'
-                : 'No tool calls were recorded for this run.'}
+                ? 'Waiting for the first research step.'
+                : 'No research steps were recorded for this run.'}
           </p>
         </div>
       )}
@@ -117,13 +118,13 @@ export const Timeline = memo(function Timeline({
         virtualize={tools.length > 100}
         items={groups}
         itemKey={(group) => group.id}
-        label="Tool call timeline"
+        label="Research activity timeline"
         render={(group) => (
           <div className="timeline-step">
             {group.tools.length > 1 && (
               <div className="parallel-label">
                 <GitBranch size={13} />
-                {group.tools.length} overlapping calls
+                {group.tools.length} steps in parallel
               </div>
             )}
             <div className={group.tools.length > 1 ? 'parallel-tools' : ''}>
@@ -152,7 +153,7 @@ export const Timeline = memo(function Timeline({
           </summary>
           <ul>
             {state.summaries.map((summary) => (
-              <li key={summary.id}>{summary.text}</li>
+              <li key={summary.id}>{activityText(summary.text)}</li>
             ))}
           </ul>
           <p className="muted">

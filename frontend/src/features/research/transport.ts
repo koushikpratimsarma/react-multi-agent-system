@@ -295,8 +295,11 @@ export function createAdapter(
         },
         at,
       )
-    else if (kind === 'planning_started')
+    else if (kind === 'planning_started') {
       push({ type: 'phase_changed', phase: 'Planning', inferred: true }, at)
+      push({ type: 'planning_progress', stage: 'understanding' }, at)
+    } else if (kind === 'plan_generation_started')
+      push({ type: 'planning_progress', stage: 'generating' }, at)
     else if (kind === 'reasoning_summary')
       push({ type: 'reasoning_summary', text: text(data.message, text(data.text)) }, at)
   }
@@ -396,7 +399,7 @@ export function createAdapter(
         break
       case 'deep_research_complete':
         if (typeof data.final_report === 'string')
-          push({ type: 'report_snapshot', text: data.final_report }, at)
+          push({ type: 'report_snapshot', text: data.final_report, reportKind: 'research' }, at)
         if (data.status === 'completed') push({ type: 'run_completed' }, at)
         else if (data.status === 'rejected') push({ type: 'run_cancelled', acknowledged: true }, at)
         else

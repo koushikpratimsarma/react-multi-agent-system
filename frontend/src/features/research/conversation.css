@@ -242,7 +242,7 @@
     display: none;
   }
   .workspace-location {
-    flex: 0;
+    flex: 0 0 auto;
   }
   .conversation-chat .followup-composer {
     width: calc(100% - 24px);

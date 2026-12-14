@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { emptyRun, eventSchema, reduceBatch, resolveSource, sourceNumber } from './model'
-import { reportMarkdown, reportReferences } from './Report'
+import { reportMarkdown, reportReferences } from './reportContent'
 import { Sources } from './Sources'
 import { mockEvents } from './fixtures'
 const event = (seq: number, data: Record<string, unknown>) =>

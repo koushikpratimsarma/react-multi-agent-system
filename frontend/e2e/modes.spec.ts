@@ -158,10 +158,61 @@ for (const viewport of [
 test('active research continues when switching modes and opening another conversation', async ({
   page,
 }) => {
-  await page.goto('/?mock=1&speed=30')
+  await auth(page)
+  await page.route('**/chat/stream', (route) =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: sse([
+        { type: 'thread_id', data: 'ongoing-thread' },
+        {
+          type: 'deep_research_plan',
+          data: {
+            plan: {
+              research_topic: 'Ongoing research',
+              objective: 'Keep researching',
+              research_questions: ['Find evidence', 'Assess limitations', 'Write findings'],
+            },
+          },
+        },
+      ]),
+    }),
+  )
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith('/deep-research/approve')) {
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              const encoder = new TextEncoder()
+              const send = (event: unknown) =>
+                controller.enqueue(encoder.encode('data: ' + JSON.stringify(event) + '\n\n'))
+              ;(window as unknown as { finishResearch: () => void }).finishResearch = () => {
+                send({
+                  type: 'deep_research_complete',
+                  data: {
+                    status: 'completed',
+                    final_report:
+                      '# Findings\n\nResearch continued while viewing another conversation.',
+                  },
+                })
+                controller.close()
+              }
+              send({ type: 'deep_research_started', data: { run_id: 'ongoing-run' } })
+            },
+          }),
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        )
+      }
+      return original(input, init)
+    }
+  })
+  await page.goto('/?view=research')
   await page.getByLabel('Research question', { exact: true }).fill('Keep this research alive')
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
-  await expect(page.locator('.tool-card').first()).toBeAttached()
+  await expect(page.locator('.plan-card')).toBeVisible()
+  await page.getByRole('button', { name: 'Start research', exact: true }).click()
+  await expect(page.locator('[data-run-status="running"]')).toBeVisible()
   await page.evaluate(() => {
     document.documentElement.dataset.sameDocument = 'yes'
   })
@@ -173,6 +224,7 @@ test('active research continues when switching modes and opening another convers
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
   await modes.getByRole('button', { name: 'Deep research', exact: true }).click()
   await page.getByRole('button', { name: 'Keep this research alive', exact: true }).click()
+  await page.evaluate(() => (window as unknown as { finishResearch: () => void }).finishResearch())
   await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
   await expect(page.getByText('Connection interrupted', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('article', { name: 'Research report' })).toBeVisible()

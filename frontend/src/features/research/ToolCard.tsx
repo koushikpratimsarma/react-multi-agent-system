@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useState } from 'react'
+import { memo } from 'react'
 import {
   Check,
   ChevronRight,
@@ -11,7 +11,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { domain, duration, safeUrl, type Source, type Tool } from './model'
-const JsonView = lazy(() => import('./JsonView'))
+import { activityLabel, activityQuery, activityText } from './activityPresentation'
 export function ToolIcon({ name, size = 16 }: { name: string; size?: number }) {
   const Icon = /search/i.test(name)
     ? Search
@@ -35,7 +35,7 @@ export const ToolCard = memo(function ToolCard({
   onInspect: (id: string) => void
   onSource: (id: string) => void
 }) {
-  const [rawOpen, setRawOpen] = useState(false)
+  const query = activityQuery(tool)
   const reading = /crawl|fetch|pdf|read/i.test(tool.name)
   const url = typeof tool.input?.url === 'string' ? safeUrl(tool.input.url) : undefined
   const elapsed =
@@ -54,8 +54,8 @@ export const ToolCard = memo(function ToolCard({
             <ToolIcon name={tool.name} />
           </span>
           <span className="tool-heading">
-            <span className="tool-name">{tool.name.replaceAll('_', ' ')}</span>
-            <span className="tool-summary">{tool.summary}</span>
+            <span className="tool-name">{activityLabel(tool.name)}</span>
+            <span className="tool-summary">{activityText(tool.summary)}</span>
           </span>
           <span className={'tool-status ' + tool.status}>
             <StatusIcon size={13} />
@@ -72,7 +72,7 @@ export const ToolCard = memo(function ToolCard({
               </a>
             )}
             <button className="text-button" onClick={() => onInspect(tool.callId)}>
-              Open activity inspector
+              View step details
             </button>
           </div>
           {reading && (
@@ -88,7 +88,7 @@ export const ToolCard = memo(function ToolCard({
               {tool.retries.map((error, i) => (
                 <p key={i}>
                   <TriangleAlert size={13} />
-                  {error}
+                  {activityText(error)}
                 </p>
               ))}
             </div>
@@ -97,30 +97,16 @@ export const ToolCard = memo(function ToolCard({
             <div className="output-preview">
               <span className="eyebrow">OUTPUT PREVIEW</span>
               <p>
-                {tool.output.slice(0, 1600)}
+                {activityText(tool.output.slice(0, 1600))}
                 {tool.output.length > 1600 ? '…' : ''}
               </p>
             </div>
           )}
-          <details
-            className="raw-details"
-            onToggle={(event) => setRawOpen(event.currentTarget.open)}
-          >
-            <summary>Input arguments & raw event data</summary>
-            {rawOpen && (
-              <Suspense fallback={<div className="skeleton" />}>
-                <JsonView
-                  value={{
-                    input: tool.input ?? {},
-                    output: tool.output,
-                    status: tool.status,
-                    callId: tool.callId,
-                    httpStatus: tool.httpStatus,
-                  }}
-                />
-              </Suspense>
-            )}
-          </details>
+          {query && (
+            <p className="activity-query">
+              <strong>Search query</strong>: {query}
+            </p>
+          )}
         </div>
       </details>
       {tool.status === 'running' && reading && (
@@ -133,8 +119,8 @@ export const ToolCard = memo(function ToolCard({
       {(tool.error || tool.progress) && (
         <div className={'tool-message ' + (tool.error ? 'has-error' : '')}>
           {tool.status === 'success' && tool.error
-            ? 'Recovered after retry · ' + tool.error
-            : tool.progress || tool.error}
+            ? 'Recovered after retry · ' + activityText(tool.error)
+            : activityText(tool.progress || tool.error || '')}
         </div>
       )}
       {tool.resultCount !== undefined && (

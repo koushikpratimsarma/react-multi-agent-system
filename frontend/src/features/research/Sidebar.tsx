@@ -1,3 +1,4 @@
+import { AGENT_NAME } from './branding'
 import { useMemo, useState } from 'react'
 import {
   BookOpen,
@@ -40,7 +41,6 @@ export function Sidebar({
   historyLoading,
   historyError,
   onReload,
-  mock,
   newLabel,
   onDelete,
 }: {
@@ -55,7 +55,6 @@ export function Sidebar({
   historyLoading: boolean
   historyError: string
   onReload: () => void
-  mock: boolean
   newLabel: string
   onDelete: (session: Session) => Promise<void>
 }) {
@@ -78,7 +77,7 @@ export function Sidebar({
         <span className="brand-symbol">
           <Sparkles size={18} />
         </span>
-        Research
+        {AGENT_NAME}
         <button className="icon-button" aria-label="Collapse sessions" onClick={onCollapse}>
           <PanelLeftClose size={17} />
         </button>
@@ -164,13 +163,11 @@ export function Sidebar({
         <span className="avatar">{username.slice(0, 1).toUpperCase()}</span>
         <div>
           <strong>{username}</strong>
-          <small>{mock ? 'Mock replay workspace' : 'Research workspace'}</small>
+          <small>Research workspace</small>
         </div>
-        {!mock && (
-          <button className="icon-button" aria-label="Sign out" onClick={onLogout}>
-            <LogOut size={16} />
-          </button>
-        )}
+        <button className="icon-button" aria-label="Sign out" onClick={onLogout}>
+          <LogOut size={16} />
+        </button>
       </div>
     </aside>
   )

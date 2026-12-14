@@ -1,3 +1,4 @@
+import { activityText } from './activityPresentation'
 import { memo, type ReactNode } from 'react'
 import { ChevronRight, Sparkles, Square } from 'lucide-react'
 import { duration, type RunState } from './model'
@@ -24,13 +25,19 @@ export const ChatActivity = memo(function ChatActivity({
 }) {
   const count = Object.keys(state.tools).length
   const active = ['running', 'awaiting_approval'].includes(state.status)
+  const thinking =
+    state.status === 'running' &&
+    !state.stopping &&
+    !['offline', 'interrupted', 'reconnecting'].includes(state.connection)
   if (!active && !count && !state.summaries.length && !state.plan.length) return null
   const phase = state.stopping
     ? 'Stopping…'
     : state.status === 'awaiting_approval'
       ? 'Plan ready for review'
       : research && !state.plan.length && !state.report
-        ? 'Generating research plan…'
+        ? state.planningStage === 'generating'
+          ? 'Generating research plan…'
+          : 'Understanding your request…'
         : state.phase === 'Writing' || state.phase === 'Synthesizing'
           ? 'Writing the answer…'
           : state.phase === 'Reading'
@@ -43,8 +50,17 @@ export const ChatActivity = memo(function ChatActivity({
       <div className="thinking-row">
         <details className="thinking-disclosure">
           <summary>
-            <Sparkles size={14} className={active ? 'thinking-active' : ''} />
-            <strong>Thinking</strong>
+            <Sparkles size={14} className={thinking ? 'thinking-active' : ''} />
+            <strong className="thinking-label">
+              Thinking
+              {thinking && (
+                <span className="thinking-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              )}
+            </strong>
             <span role={active ? 'status' : undefined}>
               {active
                 ? phase
@@ -64,13 +80,12 @@ export const ChatActivity = memo(function ChatActivity({
             {count > 0 && (
               <Timeline state={state} now={now} onInspect={onInspect} onSource={onSource} />
             )}
-            {!count && active && <p className="muted">{phase}</p>}
             {state.summaries.length > 0 && (
               <details className="work-notes">
                 <summary>Updates</summary>
                 <ul>
                   {state.summaries.map((summary) => (
-                    <li key={summary.id}>{summary.text}</li>
+                    <li key={summary.id}>{activityText(summary.text)}</li>
                   ))}
                 </ul>
               </details>
@@ -83,7 +98,7 @@ export const ChatActivity = memo(function ChatActivity({
             )}
           </div>
         </details>
-        {active && onCancel && (
+        {state.status === 'running' && onCancel && (
           <button
             className="stop-control"
             onClick={onCancel}

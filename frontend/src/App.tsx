@@ -4,19 +4,9 @@ import { Login, userSchema, type User } from './features/research/Login'
 const Workspace = lazy(() => import('./features/research/Workspace'))
 import { PaneBoundary } from './features/research/primitives'
 export default function App() {
-  const params = new URLSearchParams(location.search)
-  const mock =
-    params.get('mock') === '1' &&
-    (import.meta.env.DEV ||
-      import.meta.env.MODE === 'mock' ||
-      import.meta.env.VITE_ENABLE_MOCK_REPLAY === 'true')
-  return <ResearchApp mock={mock} />
-}
-function ResearchApp({ mock }: { mock: boolean }) {
   const [user, setUser] = useState<User | null>(null),
-    [loading, setLoading] = useState(!mock)
+    [loading, setLoading] = useState(true)
   useEffect(() => {
-    if (mock) return
     let active = true
     const unauthorized = () => {
       setUser(null)
@@ -45,21 +35,20 @@ function ResearchApp({ mock }: { mock: boolean }) {
       active = false
       window.removeEventListener('auth:unauthorized', unauthorized)
     }
-  }, [mock])
+  }, [])
   function logout() {
     localStorage.removeItem('access_token')
     setUser(null)
   }
   if (loading) return <Loading />
-  if (!mock && !user) return <Login onUser={setUser} />
+  if (!user) return <Login onUser={setUser} />
   return (
     <PaneBoundary name="Research workspace">
       <Suspense fallback={<Loading />}>
         <Workspace
-          key={mock ? 'mock' : String(user!.id)}
-          mode={mock ? 'mock' : 'live'}
-          owner={mock ? 'demo' : String(user!.id)}
-          username={mock ? 'Research explorer' : user!.username}
+          key={String(user.id)}
+          owner={String(user.id)}
+          username={user.username}
           onLogout={logout}
         />
       </Suspense>

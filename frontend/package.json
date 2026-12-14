@@ -8,7 +8,6 @@
     "build": "tsc --noEmit && vite build",
     "lint": "eslint src/features/research src/App.tsx src/main.tsx --max-warnings 0",
     "preview": "vite preview",
-    "dev:mock": "vite --mode mock --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "lint:legacy": "oxlint",
     "format": "prettier --write src/features/research src/App.tsx src/main.tsx e2e *.config.ts eslint.config.js tsconfig.json",

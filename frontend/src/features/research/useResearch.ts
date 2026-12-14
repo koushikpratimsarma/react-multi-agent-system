@@ -5,7 +5,14 @@ import {
   getConversationMessages,
   deleteConversation,
 } from '../../api/conversations'
-import { emptyRun, eventSchema, reduceBatch, type RunEvent, type RunState } from './model'
+import {
+  canSteerResearch,
+  emptyRun,
+  eventSchema,
+  reduceBatch,
+  type RunEvent,
+  type RunState,
+} from './model'
 import {
   createAdapter,
   HttpError,
@@ -14,7 +21,6 @@ import {
   resumeResearch,
   type EventInput,
 } from './transport'
-import { mockEvents, replayMock } from './fixtures'
 import { conversationTurns } from './history'
 import { getApiUrl, getAuthHeaders, handleUnauthorized } from '../../api/client'
 
@@ -24,7 +30,6 @@ export type Session = {
   createdAt?: string
   backendId?: string
   loaded: boolean
-  mode: 'live' | 'mock'
   conversationMode?: 'chat' | 'research'
   previousId?: string
 }
@@ -51,15 +56,14 @@ const savedSchema = z.array(
       createdAt: z.string().optional(),
       backendId: z.string().optional(),
       loaded: z.boolean(),
-      mode: z.enum(['live', 'mock']),
       conversationMode: z.enum(['chat', 'research']).optional(),
       previousId: z.string().optional(),
     }),
     events: z.array(eventSchema),
   }),
 )
-export function useResearch(mode: 'live' | 'mock', owner: string) {
-  const storageKey = 'research-events:v1:' + mode + ':' + owner
+export function useResearch(owner: string) {
+  const storageKey = 'research-events:v1:live:' + owner
   const [runs, setRuns] = useState<Record<string, RunState>>({})
   const [sessions, setSessions] = useState<Session[]>([])
   const [selectedId, setSelectedId] = useState('')
@@ -121,10 +125,6 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
     [flush],
   )
   const refreshHistory = useCallback(async () => {
-    if (mode === 'mock') {
-      setHistoryLoading(false)
-      return
-    }
     setHistoryError('')
     try {
       const items = sessionsSchema.parse(await getConversations())
@@ -143,7 +143,6 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
               title: item.title,
               createdAt: item.created_at,
               loaded: false,
-              mode: 'live' as const,
             })),
         ]
       })
@@ -155,7 +154,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
     } finally {
       if (mounted.current) setHistoryLoading(false)
     }
-  }, [mode, replaceSessions])
+  }, [replaceSessions])
   useEffect(() => {
     mounted.current = true
     const activeControllers = controllers.current
@@ -281,8 +280,6 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
     (
       query: string,
       options: {
-        speed?: number
-        cancelScenario?: boolean
         conversationMode?: 'chat' | 'research'
         previousId?: string
         threadId?: string
@@ -296,7 +293,6 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
           title: query,
           createdAt,
           loaded: true,
-          mode,
           conversationMode: options.conversationMode ?? 'research',
           previousId: options.previousId,
         },
@@ -304,41 +300,34 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
       ])
       setSelectedId(id)
       void perform(id, async (controller) => {
-        if (mode === 'mock') {
-          const events = mockEvents(id, options.cancelScenario).map((event) =>
-            event.type === 'run_started' ? { ...event, query } : event,
-          )
-          await replayMock(events, emit, controller.signal, options.speed ?? 1)
-        } else {
-          send(id, { type: 'run_started', query })
-          send(id, { type: 'connection_changed', state: 'connecting' })
-          const adapter = createAdapter(id, emit, 0, (data) => make(id, data))
-          let connected = false
-          await requestResearch(
-            '/chat/stream',
-            {
-              message: query,
-              mode: options.conversationMode === 'chat' ? 'chat' : 'deep_research',
-              thread_id: options.threadId ?? null,
-            },
-            (event) => {
-              if (!connected) {
-                connected = true
-                send(id, { type: 'connection_changed', state: 'connected' })
-              }
-              adapter(event)
-            },
-            controller.signal,
-          )
-          send(id, { type: 'connection_changed', state: 'connected' })
-          // Legacy chat signals completion through a successful EOF.
-          if (options.conversationMode === 'chat' && snapshot(id).status === 'running')
-            send(id, { type: 'run_completed' })
-        }
+        send(id, { type: 'run_started', query })
+        send(id, { type: 'connection_changed', state: 'connecting' })
+        const adapter = createAdapter(id, emit, 0, (data) => make(id, data))
+        let connected = false
+        await requestResearch(
+          '/chat/stream',
+          {
+            message: query,
+            mode: options.conversationMode === 'chat' ? 'chat' : 'deep_research',
+            thread_id: options.threadId ?? null,
+          },
+          (event) => {
+            if (!connected) {
+              connected = true
+              send(id, { type: 'connection_changed', state: 'connected' })
+            }
+            adapter(event)
+          },
+          controller.signal,
+        )
+        send(id, { type: 'connection_changed', state: 'connected' })
+        // Legacy chat signals completion through a successful EOF.
+        if (options.conversationMode === 'chat' && snapshot(id).status === 'running')
+          send(id, { type: 'run_completed' })
       })
       return id
     },
-    [mode, replaceSessions, perform, emit, send, make, snapshot],
+    [replaceSessions, perform, emit, send, make, snapshot],
   )
   const approve = useCallback(
     (id: string, approved: boolean, editedPlan?: Record<string, unknown>) => {
@@ -385,9 +374,9 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
       const state = snapshot(id)
       if (['completed', 'cancelled', 'failed'].includes(state.status)) return true
       const session = sessionRef.current.find((item) => item.id === id)
-      if (mode === 'mock' || session?.conversationMode === 'chat') {
+      if (session?.conversationMode === 'chat') {
         controllers.current.get(id)?.abort()
-        send(id, { type: 'run_cancelled', acknowledged: mode === 'mock' })
+        send(id, { type: 'run_cancelled', acknowledged: false })
         flush()
         return true
       }
@@ -447,7 +436,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
         stopping.current.delete(id)
       }
     },
-    [mode, send, snapshot, flush],
+    [send, snapshot, flush],
   )
   const removeConversation = useCallback(
     async (session: Session) => {
@@ -486,7 +475,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
           )
       }
       backendId ??= runRef.current[session.id]?.threadId
-      if (backendId && mode === 'live') await deleteConversation(backendId)
+      if (backendId) await deleteConversation(backendId)
       if (backendId) deletingThreads.current.add(backendId)
       for (const id of ids) {
         deletedRuns.current.add(id)
@@ -507,7 +496,7 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
       )
       setSelectedId((current) => (ids.has(current) ? '' : current))
     },
-    [cancel, mode, replaceSessions],
+    [cancel, replaceSessions],
   )
   const resume = useCallback(
     (id: string) => {
@@ -584,7 +573,11 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
           }
           for (const source of report?.sources ?? []) adapter({ type: 'sources', data: source })
           if (report) {
-            send(turnId, { type: 'report_snapshot', text: report.content })
+            send(turnId, {
+              type: 'report_snapshot',
+              text: report.content,
+              reportKind: report.agent_name === 'deep_research_report' ? 'research' : 'chat',
+            })
             send(turnId, { type: 'run_completed' })
           } else
             send(turnId, {
@@ -620,8 +613,10 @@ export function useResearch(mode: 'live' | 'mock', owner: string) {
   const steer = useCallback(
     async (id: string, question: string) => {
       const state = snapshot(id)
-      if (state.status !== 'running' || !state.threadId || !state.backendRunId)
-        throw new Error('This run is no longer accepting questions.')
+      if (!canSteerResearch(state)) throw new Error('This run is no longer accepting questions.')
+      if (!question.trim() || question.trim().length > 2000)
+        throw new Error('Enter a task of up to 2,000 characters.')
+      if (state.plan.length >= 20) throw new Error('A research run can include up to 20 questions.')
       const response = await fetch(getApiUrl('/deep-research/steer'), {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),

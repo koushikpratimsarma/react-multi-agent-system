@@ -37,6 +37,32 @@ for (const view of ['chat', 'research'])
       })
     })
     await page.goto('/?view=' + view)
+
+    await expect(page.locator('.example-card')).toHaveCount(0)
+    await expect(page.getByText('A few good places to start')).toHaveCount(0)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      const composer = page.locator('.followup-composer')
+      await expect(composer).toBeInViewport()
+      const bounds = await composer.boundingBox()
+      expect(bounds).not.toBeNull()
+      expect(844 - (bounds!.y + bounds!.height)).toBeLessThan(40)
+      if (view === 'research') {
+        await expect(page.getByRole('heading', { name: 'Meet Gyanesh', level: 1 })).toBeVisible()
+        const nameSize = await page
+          .locator('.research-name')
+          .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+        const taglineSize = await page
+          .locator('.research-tagline')
+          .evaluate((node) => parseFloat(getComputedStyle(node).fontSize))
+        expect(nameSize).toBeGreaterThan(taglineSize)
+        await mkdir('artifacts/screenshots', { recursive: true })
+        await page.screenshot({ path: 'artifacts/screenshots/gyanesh-welcome-' + width + '.png' })
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    }
     const input = page.getByRole('textbox', {
       name: view === 'chat' ? 'Message' : 'Research question',
       exact: true,
@@ -160,7 +186,9 @@ test('a generated plan is readable from the top before editing or approval', asy
     (_, index) =>
       'Question ' +
       (index + 1) +
-      ': Compare retrieval methods, source quality and evaluation trade-offs using primary evidence.',
+      (index % 2 === 0
+        ? ': What are the main limitations?'
+        : ': Compare retrieval methods, source quality, deployment requirements, implementation costs and evaluation trade-offs using primary evidence across different production environments.'),
   )
   await page.route('**/chat/stream', (route) =>
     route.fulfill({
@@ -191,6 +219,34 @@ test('a generated plan is readable from the top before editing or approval', asy
   await expect(page.locator('.thinking-disclosure')).not.toHaveAttribute('open')
   await mkdir('artifacts/screenshots', { recursive: true })
   await page.screenshot({ path: 'artifacts/screenshots/research-plan-review.png' })
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const editing of [false, true]) {
+      if (editing) await plan.getByRole('button', { name: 'Edit plan', exact: true }).click()
+      const positions = await plan.locator('.plan-list > li').evaluateAll((rows) =>
+        rows.map((row) => {
+          const button = row.querySelector<HTMLButtonElement>(
+            'button[aria-label^="Remove question"]',
+          )!
+          const content = row.querySelector<HTMLElement>(':scope > span, :scope > textarea')!
+          return {
+            right: button.getBoundingClientRect().right,
+            left: button.getBoundingClientRect().left,
+            contentRight: content.getBoundingClientRect().right,
+            rowRight: row.getBoundingClientRect().right,
+          }
+        }),
+      )
+      const edges = positions.map((position) => position.right)
+      expect(Math.max(...edges) - Math.min(...edges)).toBeLessThan(1)
+      for (const position of positions) {
+        expect(position.left).toBeGreaterThan(position.contentRight)
+        expect(position.right).toBeLessThanOrEqual(position.rowRight + 1)
+      }
+      if (editing) await plan.getByRole('button', { name: 'Done editing', exact: true }).click()
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
 })
 
 test('Stop waits for backend acknowledgement while generating a plan', async ({ page }) => {
@@ -210,6 +266,17 @@ test('Stop waits for backend acknowledgement while generating a plan', async ({ 
                 { type: 'deep_research_progress', data: { event: 'planning_started' } },
               ])
                 controller.enqueue(encoder.encode('data: ' + JSON.stringify(event) + '\n\n'))
+              ;(window as unknown as { startPlan: () => void }).startPlan = () =>
+                controller.enqueue(
+                  encoder.encode(
+                    'data: ' +
+                      JSON.stringify({
+                        type: 'deep_research_progress',
+                        data: { event: 'plan_generation_started' },
+                      }) +
+                      '\n\n',
+                  ),
+                )
               init?.signal?.addEventListener('abort', () => {
                 scope.researchAborted = true
                 controller.error(new DOMException('Aborted', 'AbortError'))
@@ -236,7 +303,10 @@ test('Stop waits for backend acknowledgement while generating a plan', async ({ 
   await page.goto('/?view=research')
   await page.getByRole('textbox', { name: 'Research question', exact: true }).fill('Research RAG')
   await page.getByRole('textbox', { name: 'Research question', exact: true }).press('Enter')
-  await expect(page.getByText('Generating research plan…', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Understanding your request…', { exact: true })).toBeVisible()
+  await page.evaluate(() => (window as unknown as { startPlan: () => void }).startPlan())
+  await expect(page.getByText('Understanding your request…', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Generating research plan…', { exact: true })).toBeVisible()
   await expect(page.locator('.thinking-disclosure')).not.toHaveAttribute('open')
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Stopping research' })).toBeDisabled()

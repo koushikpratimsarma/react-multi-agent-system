@@ -146,29 +146,3 @@ export function mockEvents(runId: string, cancel = false): RunEvent[] {
   subset.push(event(145, { type: 'run_cancelled', acknowledged: true }))
   return subset
 }
-export async function replayMock(
-  events: RunEvent[],
-  emit: (event: RunEvent) => void,
-  signal: AbortSignal,
-  speed = 1,
-) {
-  let previous = events[0]?.at ?? 0
-  for (const event of events) {
-    signal.throwIfAborted()
-    const delay = Math.max(0, (event.at - previous) / speed)
-    await new Promise<void>((resolve, reject) => {
-      const abort = () => {
-        clearTimeout(timer)
-        reject(new DOMException('Stopped', 'AbortError'))
-      }
-      const timer = setTimeout(() => {
-        signal.removeEventListener('abort', abort)
-        resolve()
-      }, delay)
-      signal.addEventListener('abort', abort, { once: true })
-    })
-    signal.throwIfAborted()
-    emit(event)
-    previous = event.at
-  }
-}

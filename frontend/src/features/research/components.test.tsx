@@ -8,7 +8,7 @@ import Report from './Report'
 import { emptyRun, reduceBatch } from './model'
 import { mockEvents } from './fixtures'
 describe('research components', () => {
-  it('expands a tool card with input and output while retaining retry history', async () => {
+  it('expands a readable step with output while retaining retry history', async () => {
     const state = reduceBatch(emptyRun('r'), mockEvents('r'))
     const inspect = vi.fn()
     render(
@@ -20,16 +20,13 @@ describe('research components', () => {
         onSource={vi.fn()}
       />,
     )
-    await userEvent.click(screen.getByText('fetch url'))
+    await userEvent.click(screen.getByText('Read webpage'))
     expect(screen.getByText('Errors & retries')).toBeVisible()
     expect(screen.getAllByText(/HTTP 429/)[0]).toBeVisible()
-    await userEvent.click(screen.getByRole('button', { name: 'Open activity inspector' }))
+    await userEvent.click(screen.getByRole('button', { name: 'View step details' }))
     expect(inspect).toHaveBeenCalledWith('fetch-1')
-    await userEvent.click(screen.getByText('Input arguments & raw event data'))
-    expect(await screen.findByRole('button', { name: 'Copy raw JSON' })).toBeVisible()
-    expect(document.querySelector('.json-view pre code')).not.toBeNull()
-    expect(document.querySelector('.json-view pre code')).toHaveTextContent('input')
-    expect(document.querySelector('.json-view pre code')).toHaveTextContent('https://')
+    expect(screen.queryByText('Input arguments & raw event data')).not.toBeInTheDocument()
+    expect(document.querySelector('.json-view')).toBeNull()
   })
   it('opens a citation popover and selects its precise source', async () => {
     const select = vi.fn(),

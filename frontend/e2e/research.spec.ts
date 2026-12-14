@@ -1,14 +1,8 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
-async function mockRun(page: Page) {
-  await page.goto('/?mock=1&speed=30')
-  await page
-    .getByLabel('Research question', { exact: true })
-    .fill('How are cities adapting to extreme heat?')
-  await page.getByRole('button', { name: 'Start research', exact: true }).click()
-  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
-}
-test('mock run shows parallel work, retry evidence, citations and copy controls', async ({
+import { openSavedResearch, selectSavedResearch } from './support/savedResearch'
+
+test('saved research shows parallel work, retry evidence, citations and copy controls', async ({
   page,
 }) => {
   const errors: string[] = []
@@ -16,9 +10,9 @@ test('mock run shows parallel work, retry evidence, citations and copy controls'
   page.on('console', (message) => {
     if (message.type() === 'error' || message.type() === 'warning') errors.push(message.text())
   })
-  await mockRun(page)
+  await openSavedResearch(page)
   await page.locator('.thinking-disclosure > summary').click()
-  await expect(page.getByText('2 overlapping calls')).toBeAttached()
+  await expect(page.getByText('2 steps in parallel')).toBeAttached()
   await page.locator('[data-tool-id="fetch-1"] summary').first().click()
   await expect(page.getByText('Errors & retries')).toBeVisible()
   const report = page.getByRole('article', { name: 'Research report' })
@@ -29,8 +23,21 @@ test('mock run shows parallel work, retry evidence, citations and copy controls'
   await expect(page.locator('.inspector-pane [data-source-id="epa"]')).toHaveClass(/selected/)
   await expect(page.getByText('EXACT SUPPORTING PASSAGE')).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('button', { name: 'Export Markdown', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Export PDF', exact: true })).toHaveCount(0)
+  const downloaded = page.waitForEvent('download')
+  await report.getByRole('button', { name: 'Download report (Markdown)', exact: true }).click()
+  const file = await downloaded
+  expect(file.suggestedFilename()).toMatch(/\.md$/)
+  const stream = await file.createReadStream()
+  const chunks = []
+  for await (const chunk of stream!) chunks.push(chunk)
+  const content = Buffer.concat(chunks).toString('utf8')
+  expect(content).toContain('## Sources')
+  expect(content).toContain('https://www.epa.gov/')
+  await page.reload()
+  await page
+    .getByRole('button', { name: 'How are cities adapting to extreme heat?', exact: true })
+    .click()
+  await expect(page.getByRole('button', { name: 'Download report (Markdown)' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy response', exact: true })).toBeVisible()
   const timings = await page.evaluate(() =>
     performance.getEntriesByName('research-render').map((entry) => entry.duration),
@@ -39,10 +46,7 @@ test('mock run shows parallel work, retry evidence, citations and copy controls'
   expect(errors).toEqual([])
 })
 test('cancellation fixture preserves partial report and sources', async ({ page }) => {
-  await page.goto('/?mock=1&speed=30')
-  await page.getByLabel('Replay scenario').selectOption('cancel')
-  await page.getByLabel('Research question', { exact: true }).fill('Cancellation demonstration')
-  await page.getByRole('button', { name: 'Start research', exact: true }).click()
+  await openSavedResearch(page, { cancel: true, title: 'Cancelled research' })
   await expect(page.locator('[data-run-status="cancelled"]')).toBeVisible()
   await expect(page.getByText('Partial response', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Toggle evidence panel' }).click()
@@ -175,16 +179,13 @@ for (const viewport of [
       await page.addInitScript((value) => {
         localStorage.setItem('research-theme', value)
       }, theme)
-      await page.goto('/?mock=1&speed=30')
+      await openSavedResearch(page, { select: false })
       await mkdir('artifacts/screenshots', { recursive: true })
       await page.screenshot({
         path: 'artifacts/screenshots/' + viewport.name + '-' + theme + '-empty.png',
         fullPage: true,
       })
-      await page
-        .getByLabel('Research question', { exact: true })
-        .fill('How are cities adapting to extreme heat?')
-      await page.getByRole('button', { name: 'Start research', exact: true }).click()
+      await selectSavedResearch(page)
       await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
       await page.locator('.run-scroll').evaluate((element) => {
         element.scrollTop = 0
@@ -214,3 +215,67 @@ for (const viewport of [
     })
   }
 }
+
+test('a conversational reply in research mode skips approval and accepts the next topic', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('access_token', 'conversation-test'))
+  await page.route('**/api/auth/me', (route) =>
+    route.fulfill({ json: { id: 20, username: 'Researcher' } }),
+  )
+  await page.route('**/conversations', (route) => route.fulfill({ json: [] }))
+  const reply = 'Welcome! Which topic would you like to investigate?'
+  await page.route('**/chat/stream', (route) => {
+    const request = route.request().postDataJSON()
+    expect(request.mode).toBe('deep_research')
+    const events =
+      request.message === 'hi'
+        ? [
+            { type: 'thread_id', data: 'conversation-thread' },
+            { type: 'deep_research_progress', data: { event: 'planning_started' } },
+            { type: 'token', data: reply },
+            { type: 'chat_complete', data: {} },
+          ]
+        : [
+            { type: 'thread_id', data: 'conversation-thread' },
+            {
+              type: 'deep_research_plan',
+              data: {
+                plan: {
+                  research_topic: 'Urban cooling',
+                  objective: 'Compare evidence',
+                  research_questions: [
+                    'Which urban cooling strategies have measured benefits?',
+                    'How do their costs and maintenance needs compare?',
+                    'How do local climate and neighborhood conditions affect results?',
+                  ],
+                },
+              },
+            },
+          ]
+    if (request.message !== 'hi') expect(request.thread_id).toBe('conversation-thread')
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''),
+    })
+  })
+  await page.goto('/?view=research')
+  await page.getByLabel('Research question', { exact: true }).fill('hi')
+  await page.getByRole('button', { name: 'Start research', exact: true }).click()
+  await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
+  await expect(page.getByText(reply)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Download report/ })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Research plan' })).toHaveCount(0)
+  await expect(page.locator('.plan-card')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Thinking', exact: true })).toHaveCount(0)
+
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Compare urban cooling strategies')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.locator('.plan-card')).toBeVisible()
+  await expect(page.getByText('3 questions', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start research', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+})

@@ -60,6 +60,11 @@ export const eventSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('plan_approved') }),
   z.object({
     ...base,
+    type: z.literal('planning_progress'),
+    stage: z.enum(['understanding', 'generating']),
+  }),
+  z.object({
+    ...base,
     type: z.literal('plan_item_updated'),
     itemId: z.string(),
     text: z.string().optional(),
@@ -100,7 +105,12 @@ export const eventSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('source_found'), source: sourceSchema }),
   z.object({ ...base, type: z.literal('reasoning_summary'), text: z.string() }),
   z.object({ ...base, type: z.literal('report_delta'), text: z.string() }),
-  z.object({ ...base, type: z.literal('report_snapshot'), text: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal('report_snapshot'),
+    text: z.string(),
+    reportKind: z.enum(['chat', 'research']).optional(),
+  }),
   z.object({
     ...base,
     type: z.literal('citation_added'),
@@ -162,6 +172,7 @@ export type RunState = {
   status: 'idle' | 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
   phase: (typeof phases)[number]
   inferredPhase: boolean
+  planningStage?: 'understanding' | 'generating'
   startedAt?: number
   endedAt?: number
   threadId?: string
@@ -178,6 +189,7 @@ export type RunState = {
   citations: Record<number, Citation>
   summaries: { id: string; text: string; at: number }[]
   report: string
+  reportKind?: 'chat' | 'research'
   error?: string
   rateLimited: boolean
   stopping: boolean
@@ -286,6 +298,9 @@ function apply(state: RunState, event: RunEvent): RunState {
       s.rawPlan = event.raw
       if (!terminal(s) && event.approvalRequired) s.status = 'awaiting_approval'
       break
+    case 'planning_progress':
+      s.planningStage = event.stage
+      break
     case 'plan_approved':
       if (!terminal(s)) s.status = 'running'
       break
@@ -373,6 +388,7 @@ function apply(state: RunState, event: RunEvent): RunState {
       s.citations = reconcileReportCitations(s.report, s.citations)
       break
     case 'report_snapshot':
+      s.reportKind = event.reportKind ?? s.reportKind
       s.report = event.text
       s.citations = reconcileReportCitations(s.report, s.citations)
       break
@@ -398,6 +414,8 @@ function apply(state: RunState, event: RunEvent): RunState {
       s.stopError = event.error
       break
     case 'run_completed':
+      // Older saved checkpoints predate reportKind but retain the research workflow.
+      if (!s.reportKind && s.plan.length > 0 && s.phase === 'Writing') s.reportKind = 'research'
       if (!terminal(s)) {
         s.status = 'completed'
         s.endedAt = event.at
@@ -478,6 +496,20 @@ export function sourceNumber(
   }
   return candidate
 }
+export function canSteerResearch(state: RunState): boolean {
+  return (
+    state.status === 'running' &&
+    !state.stopping &&
+    !!state.threadId &&
+    !!state.backendRunId &&
+    !['Synthesizing', 'Writing'].includes(state.phase) &&
+    !state.events.some(
+      (event) =>
+        event.type === 'phase_changed' && ['Synthesizing', 'Writing'].includes(event.phase),
+    )
+  )
+}
+
 export function duration(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   return seconds < 60

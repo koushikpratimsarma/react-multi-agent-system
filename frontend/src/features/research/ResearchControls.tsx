@@ -9,7 +9,7 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
-import type { RunState } from './model'
+import { canSteerResearch, type RunState } from './model'
 export function ResearchPlan({
   state,
   onApprove,
@@ -27,14 +27,7 @@ export function ResearchPlan({
     [draft, setDraft] = useState('')
   const [error, setError] = useState(''),
     [sending, setSending] = useState(false)
-  const accepting =
-    state.status === 'running' &&
-    !state.stopping &&
-    !!state.backendRunId &&
-    !state.events.some(
-      (event) =>
-        event.type === 'phase_changed' && ['Synthesizing', 'Writing'].includes(event.phase),
-    )
+  const accepting = canSteerResearch(state)
   if (!state.plan.length) return null
   async function add(question = draft.trim()) {
     if (!question || sending) return

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, ExternalLink, FileSearch, Search, SlidersHorizontal, X } from 'lucide-react'
 import { SourceMark } from './Citation'
 import {
@@ -11,7 +11,7 @@ import {
 } from './model'
 import { VirtualList } from './VirtualList'
 import { ToolIcon } from './ToolCard'
-const JsonView = lazy(() => import('./JsonView'))
+import { activityLabel, activityQuery, activityText } from './activityPresentation'
 function SourceCard({
   source,
   state,
@@ -224,33 +224,31 @@ export function Sources({
             <>
               <div className="inspected-tool">
                 <ToolIcon name={tool.name} />
-                <h3>{tool.name.replaceAll('_', ' ')}</h3>
+                <h3>{activityLabel(tool.name)}</h3>
                 <span className="badge">{tool.status}</span>
               </div>
-              <p>{tool.summary}</p>
-              {tool.error && <div className="notice error">{tool.error}</div>}
-              <span className="eyebrow">RECEIVED TOOL DATA</span>
-              <Suspense fallback={<div className="skeleton" />}>
-                <JsonView value={tool} />
-              </Suspense>
-              <details className="raw-details">
-                <summary>Raw lifecycle events</summary>
-                <Suspense fallback={<div className="skeleton" />}>
-                  <JsonView
-                    value={state.events.filter(
-                      (event) => 'callId' in event && event.callId === tool.callId,
-                    )}
-                  />
-                </Suspense>
-              </details>
+              <p>{activityText(tool.summary)}</p>
+              {tool.error && <div className="notice error">{activityText(tool.error)}</div>}
+              {activityQuery(tool) && (
+                <p>
+                  <strong>Search query</strong>: {activityQuery(tool)}
+                </p>
+              )}
+              {tool.progress && <p>{activityText(tool.progress)}</p>}
+              {tool.output && (
+                <div className="output-preview">
+                  <span className="eyebrow">RESULT SUMMARY</span>
+                  <p>{activityText(tool.output)}</p>
+                </div>
+              )}
+              {tool.resultCount !== undefined && <p>{tool.resultCount} results found</p>}
             </>
           ) : (
             <div className="panel-empty">
               <SlidersHorizontal size={24} />
               <h3>Look inside a step</h3>
               <p>
-                Expand a tool call and choose “Open activity inspector” to see its inputs, output,
-                timing, and raw lifecycle events.
+                Expand a step and choose “View step details” to see the search query and results.
               </p>
             </div>
           )}

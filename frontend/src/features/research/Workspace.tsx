@@ -9,7 +9,7 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import { ArrowDown, FlaskConical, Moon, PanelLeft, PanelRight, Sun } from 'lucide-react'
+import { ArrowDown, Moon, PanelLeft, PanelRight, Sun } from 'lucide-react'
 import { Sidebar } from './Sidebar'
 import { Sources } from './Sources'
 import { PhaseStepper } from './Timeline'
@@ -23,6 +23,7 @@ import { RunHeader } from './RunHeader'
 import { RunNotices } from './RunNotices'
 import { ModeSwitcher, type ConversationMode } from './ModeSwitcher'
 import { useResearch } from './useResearch'
+import { canSteerResearch } from './model'
 const Report = lazy(() => import('./Report'))
 function preference(key: string, fallback: string) {
   try {
@@ -32,22 +33,18 @@ function preference(key: string, fallback: string) {
   }
 }
 export default function Workspace({
-  mode,
   owner,
   username,
   onLogout,
 }: {
-  mode: 'live' | 'mock'
   owner: string
   username: string
   onLogout: () => void
 }) {
-  const research = useResearch(mode, owner),
+  const research = useResearch(owner),
     { state, selectedId } = research
   const [conversationMode, setConversationMode] = useState<ConversationMode>(() =>
-    new URLSearchParams(location.search).get('view') === 'research' || mode === 'mock'
-      ? 'research'
-      : 'chat',
+    new URLSearchParams(location.search).get('view') === 'research' ? 'research' : 'chat',
   )
   const selectedSession = research.sessions.find((session) => session.id === selectedId)
   const isResearch = selectedId
@@ -83,17 +80,34 @@ export default function Workspace({
     setSelection({ run: selectedId })
   }, [selectedId])
   const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('query') ?? '')
-  const [speed, setSpeed] = useState(
-    () => Number(new URLSearchParams(location.search).get('speed')) || 1,
-  )
-  const [scenario, setScenario] = useState('complete')
+  const [taskFeedback, setTaskFeedback] = useState<{
+    runId: string
+    state: 'sending' | 'error'
+    text: string
+  }>()
+  const addingTask = useRef(false)
+  const draftVersion = useRef(0)
+  const updateQuery = (value: string) => {
+    draftVersion.current++
+    setQuery(value)
+    setTaskFeedback((previous) => (previous?.state === 'sending' ? previous : undefined))
+  }
+  useEffect(() => {
+    draftVersion.current++
+    setTaskFeedback((previous) => (previous?.state === 'sending' ? previous : undefined))
+  }, [selectedId, state.status])
   const [now, setNow] = useState(Date.now()),
     [jumpVisible, setJumpVisible] = useState(false)
   const scroll = useRef<HTMLDivElement>(null),
     sticking = useRef(true),
     textarea = useRef<HTMLTextAreaElement>(null)
-  const mock = mode === 'mock',
-    active = ['running', 'awaiting_approval'].includes(state.status)
+  const active = ['running', 'awaiting_approval'].includes(state.status)
+  const steering = isResearch && canSteerResearch(state)
+  const sendingTask = taskFeedback?.state === 'sending'
+  const composerHint =
+    active && ['Writing', 'Synthesizing'].includes(state.phase)
+      ? 'Finishing the report. You can draft your next message here.'
+      : undefined
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     try {
@@ -161,21 +175,40 @@ export default function Workspace({
     (id: string) => onEvidence(selectedId, 'activity', id),
     [selectedId, onEvidence],
   )
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault()
     const text = query.trim()
-    if (!text || active) return
+    if (!text || addingTask.current) return
+    if (active) {
+      if (!steering) return
+      const version = draftVersion.current
+      addingTask.current = true
+      setTaskFeedback({ runId: selectedId, state: 'sending', text: 'Adding task…' })
+      try {
+        await research.steer(selectedId, text)
+        setTaskFeedback(undefined)
+        if (draftVersion.current === version) setQuery('')
+      } catch (reason: unknown) {
+        setTaskFeedback({
+          runId: selectedId,
+          state: 'error',
+          text:
+            reason instanceof Error ? reason.message : 'Could not add the task. Please try again.',
+        })
+      } finally {
+        addingTask.current = false
+      }
+      return
+    }
     sticking.current = true
     research.start(text, {
-      speed,
-      cancelScenario: scenario === 'cancel',
       conversationMode,
       previousId: selectedId || undefined,
       threadId: state.threadId,
     })
     setQuery('')
   }
-  const clock = mock && state.events.length ? state.events[state.events.length - 1].at : now
+  const clock = now
   const elapsed =
     state.startedAt === undefined ? 0 : Math.max(0, (state.endedAt ?? clock) - state.startedAt)
   const sidebarProps = {
@@ -201,7 +234,6 @@ export default function Workspace({
     historyLoading: research.historyLoading,
     historyError: research.historyError,
     onReload: () => void research.refreshHistory(),
-    mock,
   }
   const sourceProps = {
     state: research.runs[selection.run] ?? state,
@@ -250,12 +282,6 @@ export default function Workspace({
                 history.replaceState(null, '', url)
               }}
             />
-            {mock && (
-              <span className="badge mock-badge">
-                <FlaskConical size={12} />
-                Mock replay
-              </span>
-            )}
             <button
               className="icon-button"
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -276,15 +302,8 @@ export default function Workspace({
             </button>
           </div>
         </header>
-        {mock && (
-          <div className="mock-banner">
-            <FlaskConical size={13} />
-            <span>Illustrative fixture · no live searches · {speed}× playback</span>
-            <span className="mock-duration">3-minute research run</span>
-          </div>
-        )}
         <div
-          className="run-scroll"
+          className={'run-scroll' + (!selectedId ? ' is-empty' : '')}
           ref={scroll}
           onScroll={(event) => {
             const el = event.currentTarget
@@ -300,18 +319,7 @@ export default function Workspace({
               </div>
             )}
             {!selectedId ? (
-              <NewResearch
-                conversationMode={conversationMode}
-                query={query}
-                setQuery={setQuery}
-                submit={submit}
-                textarea={textarea}
-                mock={mock}
-                speed={speed}
-                setSpeed={setSpeed}
-                scenario={scenario}
-                setScenario={setScenario}
-              />
+              <NewResearch conversationMode={conversationMode} />
             ) : (
               <>
                 {previousTurns.map((turn) => (
@@ -333,7 +341,6 @@ export default function Workspace({
                   onResume={() => research.resume(selectedId)}
                   onRetry={() =>
                     research.start(state.query, {
-                      speed,
                       conversationMode: selectedSession?.conversationMode ?? 'research',
                     })
                   }
@@ -425,13 +432,23 @@ export default function Workspace({
             Jump to latest
           </button>
         )}
-        {selectedId && state.status !== 'awaiting_approval' && (
+        {state.status !== 'awaiting_approval' && (
           <Composer
+            initial={!selectedId}
+            inputRef={textarea}
             mode={conversationMode}
             value={query}
-            onChange={setQuery}
+            onChange={updateQuery}
             onSubmit={submit}
-            disabled={active}
+            disabled={active && !steering}
+            steering={steering}
+            sending={sendingTask}
+            hint={composerHint}
+            feedback={
+              taskFeedback?.runId === selectedId && taskFeedback.state !== 'sending'
+                ? { error: taskFeedback.state === 'error', text: taskFeedback.text }
+                : undefined
+            }
           />
         )}
       </main>

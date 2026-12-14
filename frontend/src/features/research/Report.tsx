@@ -1,12 +1,14 @@
+import { AGENT_NAME } from './branding'
 import { memo, useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
 import type { Root, RootContent, PhrasingContent } from 'mdast'
-import { MessageSquareText } from 'lucide-react'
+import { Download, MessageSquareText } from 'lucide-react'
 import { CitationChip } from './Citation'
 import { CopyButton } from './primitives'
-import { canonicalUrl, resolveSource, sourceNumber, type RunState, type Source } from './model'
+import { canonicalUrl, resolveSource, sourceNumber, type RunState } from './model'
+import { reportReferences, splitResponse, type ReportData } from './reportContent'
 
 function remarkCitations() {
   return (tree: Root) => {
@@ -44,43 +46,6 @@ function remarkCitations() {
     walk(tree)
   }
 }
-export function reportReferences(state: ReportData) {
-  const entries = new Map<number, { number: number; source?: Source }>()
-  for (const id of state.sourceOrder) {
-    const source = state.sources[id]
-    const number = sourceNumber(state, source)
-    entries.set(number, { number, source })
-  }
-  for (const citation of Object.values(state.citations))
-    entries.set(citation.number, {
-      number: citation.number,
-      source: resolveSource(state, citation.sourceId),
-    })
-  for (const match of state.report.matchAll(/\[(\d+)\](?!\()/g)) {
-    const number = Number(match[1])
-    if (!entries.has(number)) entries.set(number, { number })
-  }
-  return [...entries.values()].sort((a, b) => a.number - b.number)
-}
-export function reportMarkdown(state: ReportData) {
-  return state.report
-}
-export function splitResponse(text: string) {
-  const matches = [
-    ...text.matchAll(
-      /^(?:#{1,6}\s+|\*\*)(?:sources|references(?:\s+(?:and|&)\s+sources)?|citations)(?:\*\*)?\s*:?\s*$/gim,
-    ),
-  ]
-  const heading = matches.at(-1)
-  if (!heading || /^#{1,6}\s+\S/m.test(text.slice(heading.index + heading[0].length)))
-    return { body: text, sources: '' }
-  return {
-    body: text.slice(0, heading.index).trimEnd(),
-    sources: text.slice(heading.index + heading[0].length).trim(),
-  }
-}
-
-type ReportData = Pick<RunState, 'report' | 'sources' | 'sourceOrder' | 'aliases' | 'citations'>
 const MarkdownBody = memo(function MarkdownBody({
   data,
   onSource,
@@ -166,6 +131,34 @@ export default memo(function Report({
     [sections.body, state.sources, state.sourceOrder, state.aliases, state.citations],
   )
   const markdown = state.report
+  const download = () => {
+    const sources = splitResponse(state.report).sources
+      ? ''
+      : reportReferences(state)
+          .map(
+            ({ number, source }) =>
+              '[' +
+              number +
+              '] ' +
+              (source ? source.title + ' — ' + source.url : 'Source metadata unavailable.'),
+          )
+          .join('\n\n')
+    const content = state.report + (sources ? '\n\n## Sources\n\n' + sources : '')
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
+    const link = document.createElement('a')
+    const title = state.query
+      .normalize('NFKD')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 80)
+      .replace(/^-|-$/g, '')
+    link.href = url
+    link.download = (title || 'research-report') + '.md'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
   const references = useMemo(() => reportReferences(data), [data])
   if (!state.report) return null
   const partial = state.status !== 'completed'
@@ -177,9 +170,19 @@ export default memo(function Report({
       <div className="report-toolbar">
         <div className="section-title">
           <MessageSquareText size={16} />
-          <span className="assistant-label">Assistant</span>
+          <span className="assistant-label">{AGENT_NAME}</span>
         </div>
         <div className="report-actions">
+          {!chat && state.status === 'completed' && state.reportKind === 'research' && (
+            <button
+              className="secondary"
+              onClick={download}
+              aria-label="Download report (Markdown)"
+              title="Download report as Markdown"
+            >
+              <Download size={15} /> Download report
+            </button>
+          )}
           <CopyButton text={markdown} label="Copy response" compact />
         </div>
       </div>

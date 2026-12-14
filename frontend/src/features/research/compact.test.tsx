@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import Report, { splitResponse } from './Report'
+import Report from './Report'
+import { splitResponse } from './reportContent'
 import { emptyRun, eventSchema, reduceBatch } from './model'
 import { ChatActivity } from './ChatActivity'
 
@@ -47,7 +48,7 @@ describe('compact response presentation', () => {
     expect(failedStop.stopError).toBe('Unable to confirm Stop')
     expect(reduceBatch(failedStop, [event(6, { type: 'run_completed' })]).stopError).toBeUndefined()
   })
-  it('keeps plan generation visible and progress collapsed', () => {
+  it('keeps request assessment visible and progress collapsed', () => {
     render(
       <ChatActivity
         state={{ ...emptyRun('r'), status: 'running' }}
@@ -59,7 +60,34 @@ describe('compact response presentation', () => {
       />,
     )
     expect(screen.getByText('Thinking')).toBeVisible()
-    expect(screen.getAllByText('Generating research plan…')[0]).toBeVisible()
-    expect(screen.getAllByText('Generating research plan…')[1]).not.toBeVisible()
+    expect(screen.getByText('Understanding your request…')).toBeVisible()
   })
+})
+
+it('animates thinking only during active work', () => {
+  const state = {
+    ...emptyRun('r'),
+    status: 'running' as const,
+    plan: [{ id: 'q', text: 'Compare evidence', status: 'queued' as const }],
+  }
+  const props = { research: true, now: 10, elapsed: 9, onSource: vi.fn(), onInspect: vi.fn() }
+  const view = render(<ChatActivity state={state} {...props} />)
+  expect(view.container.querySelectorAll('.thinking-dots > span')).toHaveLength(3)
+  for (const status of ['awaiting_approval', 'completed', 'failed', 'cancelled'] as const) {
+    view.rerender(<ChatActivity state={{ ...state, status }} {...props} />)
+    expect(view.container.querySelector('.thinking-dots')).toBeNull()
+  }
+  view.rerender(<ChatActivity state={{ ...state, stopping: true }} {...props} />)
+  expect(view.container.querySelector('.thinking-dots')).toBeNull()
+})
+
+it('switches from understanding to generating the plan without duplicate status text', () => {
+  const props = { research: true, now: 10, elapsed: 9, onSource: vi.fn(), onInspect: vi.fn() }
+  const state = { ...emptyRun('r'), status: 'running' as const }
+  const view = render(<ChatActivity state={state} {...props} />)
+  expect(screen.getAllByText('Understanding your request…')).toHaveLength(1)
+  view.rerender(<ChatActivity state={{ ...state, planningStage: 'generating' }} {...props} />)
+  expect(screen.queryByText('Understanding your request…')).not.toBeInTheDocument()
+  expect(screen.getAllByText('Generating research plan…')).toHaveLength(1)
+  expect(view.container.querySelector('.thinking-dots')).not.toBeNull()
 })

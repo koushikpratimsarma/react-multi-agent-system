@@ -2,6 +2,35 @@ import { describe, expect, it } from 'vitest'
 import { createAdapter, readSSE } from './transport'
 import { emptyRun, reduceBatch, type RunEvent } from './model'
 describe('backend SSE compatibility', () => {
+  it('tracks understanding separately from plan generation', () => {
+    const events: RunEvent[] = []
+    const adapt = createAdapter('r', (event) => events.push(event))
+    adapt({ type: 'deep_research_progress', data: { event: 'planning_started' } })
+    expect(reduceBatch(emptyRun('r'), events).planningStage).toBe('understanding')
+    adapt({ type: 'deep_research_progress', data: { event: 'plan_generation_started' } })
+    expect(reduceBatch(emptyRun('r'), events).planningStage).toBe('generating')
+    expect(events.filter((event) => event.type === 'reasoning_summary')).toHaveLength(0)
+  })
+
+  it('distinguishes a completed greeting from a final deep research report', () => {
+    const greetingEvents: RunEvent[] = []
+    const greeting = createAdapter('greeting', (event) => greetingEvents.push(event))
+    greeting({ type: 'token', data: 'Hello! What would you like to explore?' })
+    greeting({ type: 'chat_complete', data: {} })
+    const chat = reduceBatch(emptyRun('greeting'), greetingEvents)
+    expect(chat.status).toBe('completed')
+    expect(chat.reportKind).not.toBe('research')
+
+    const researchEvents: RunEvent[] = []
+    createAdapter('research', (event) => researchEvents.push(event))({
+      type: 'deep_research_complete',
+      data: { status: 'completed', final_report: '# Final research findings' },
+    })
+    const research = reduceBatch(emptyRun('research'), researchEvents)
+    expect(research.status).toBe('completed')
+    expect(research.reportKind).toBe('research')
+  })
+
   it('projects real chat usage, brief work updates and explicit completion', () => {
     const events: RunEvent[] = []
     const adapt = createAdapter('chat', (event) => events.push(event))

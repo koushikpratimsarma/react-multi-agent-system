@@ -58,7 +58,12 @@ describe('research controls', () => {
     expect(screen.getByRole('button', { name: 'Start research' })).toBeDisabled()
   })
   it('preserves a steering draft and shows backend rejection without restarting the run', async () => {
-    const state = { ...planState(), status: 'running' as const, backendRunId: 'active' }
+    const state = {
+      ...planState(),
+      status: 'running' as const,
+      threadId: 'thread',
+      backendRunId: 'active',
+    }
     const steer = vi.fn().mockRejectedValue(new Error('Research is no longer accepting questions.'))
     render(<ResearchPlan state={state} onApprove={vi.fn()} onReject={vi.fn()} onSteer={steer} />)
     fireEvent.change(screen.getByLabelText('Steer research · add a question'), {

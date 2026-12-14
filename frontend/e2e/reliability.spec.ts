@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { authenticate, checkpointKey, openSavedResearch } from './support/savedResearch'
 test('large saved runs virtualize timelines and sources and reveal a cited source outside the window', async ({
   page,
 }) => {
@@ -49,20 +50,23 @@ test('large saved runs virtualize timelines and sources and reveal a cited sourc
         id,
         title: 'A large research trail',
         loaded: true,
-        mode: 'mock',
+        conversationMode: 'research',
         createdAt: new Date().toISOString(),
       },
       events,
     },
   ])
+  await authenticate(page)
   await page.addInitScript((value) => {
-    localStorage.setItem('research-events:v1:mock:demo', value)
+    localStorage.setItem('research-events:v1:live:101', value)
   }, saved)
-  await page.goto('/?mock=1')
+  await page.goto('/?view=research')
   await page.getByRole('button', { name: 'A large research trail', exact: true }).click()
   await page.locator('.thinking-disclosure > summary').click()
   await page.getByRole('button', { name: 'Toggle evidence panel' }).click()
-  await expect(page.getByRole('list', { name: 'Tool call timeline' })).toHaveClass('virtual-scroll')
+  await expect(page.getByRole('list', { name: 'Research activity timeline' })).toHaveClass(
+    'virtual-scroll',
+  )
   await expect(page.getByRole('list', { name: 'Research sources' })).toHaveClass('virtual-scroll')
   expect(await page.locator('.tool-card').count()).toBeLessThan(50)
   expect(await page.locator('.source-card').count()).toBeLessThan(50)
@@ -95,16 +99,14 @@ test('network loss preserves the run without repeating its creation POST', async
   ).toBeVisible()
   expect(starts).toBe(1)
 })
-test('a completed mock run reopens from its saved event stream after reload', async ({ page }) => {
-  await page.goto('/?mock=1&speed=30')
-  await page.getByLabel('Research question', { exact: true }).fill('Persist this research trail')
-  await page.getByRole('button', { name: 'Start research', exact: true }).click()
+test('completed authenticated research reopens from its saved event stream after reload', async ({
+  page,
+}) => {
+  await openSavedResearch(page, { title: 'Persist this research trail' })
   await expect(page.locator('[data-run-status="completed"]')).toBeVisible()
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        localStorage.getItem('research-events:v1:mock:demo')?.includes('run_completed'),
-      ),
+      page.evaluate((key) => localStorage.getItem(key)?.includes('run_completed'), checkpointKey),
     )
     .toBe(true)
   await page.reload()

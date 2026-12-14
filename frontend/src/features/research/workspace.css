@@ -185,20 +185,6 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.mock-banner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-6);
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-bottom: 1px solid var(--line);
-  font-size: 11px;
-}
-.mock-duration {
-  margin-left: auto;
-  opacity: 0.8;
-}
 .run-content {
   max-width: 860px;
   margin-inline: auto;
@@ -250,27 +236,6 @@
   min-height: 34px;
   font-size: 12px;
   padding: 6px var(--space-3);
-}
-.mock-controls {
-  display: flex;
-  gap: var(--space-4);
-  margin-bottom: var(--space-6);
-  flex-wrap: wrap;
-}
-.mock-controls label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--muted);
-  font-size: 11px;
-}
-.mock-controls select {
-  border: 1px solid var(--line);
-  padding: 5px 6px;
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 11px;
 }
 .starter-label {
   color: var(--muted);
@@ -516,12 +481,6 @@
   width: 100%;
   margin-top: var(--space-5);
 }
-.mock-link {
-  display: block;
-  text-align: center;
-  font-size: 12px;
-  margin-top: var(--space-4);
-}
 .error-text {
   color: var(--danger);
   font-size: 12px;
@@ -550,9 +509,6 @@
     width: 300px;
     flex-basis: 300px;
   }
-  .mock-duration {
-    display: none;
-  }
 }
 @media (max-width: 767px) {
   .workspace-bar {
@@ -565,9 +521,6 @@
   }
   .workspace-location strong {
     font-size: 12px;
-  }
-  .mock-badge {
-    display: none;
   }
   .empty-state h1 {
     font-size: 42px;
@@ -641,7 +594,6 @@
   .session-pane,
   .inspector-pane,
   .workspace-bar,
-  .mock-banner,
   .run-metrics,
   .phase-section,
   .plan-card,
