@@ -5,11 +5,12 @@ from config import POSTGRES_URI
 from psycopg.types.json import Jsonb
 
 def init_db():
-    """Create the application tables if they do not exist yet.
+    """Create application tables and apply additive compatibility migrations.
 
     This is called automatically at app startup so the application can be
     deployed against a fresh PostgreSQL database (e.g. the database created
-    on Render) without having to create the tables manually first.
+    on Render) without having to create the tables manually first. Existing
+    message tables are upgraded without deleting messages or their metadata.
     """
     with psycopg.connect(POSTGRES_URI) as conn:
         with conn.cursor() as cur:
@@ -21,8 +22,19 @@ def init_db():
                     role TEXT NOT NULL,
                     agent_name TEXT,
                     content TEXT NOT NULL,
+                    activity JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    sources JSONB NOT NULL DEFAULT '[]'::jsonb,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
                 )
+                """
+            )
+            # CREATE TABLE IF NOT EXISTS does not upgrade an existing table.
+            # Keep this migration idempotent for databases created by older releases.
+            cur.execute(
+                """
+                ALTER TABLE chat_messages
+                    ADD COLUMN IF NOT EXISTS activity JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]'::jsonb
                 """
             )
             cur.execute(
