@@ -7,6 +7,12 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true)
   useEffect(() => {
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('mock') || url.searchParams.has('speed')) {
+      url.searchParams.delete('mock')
+      url.searchParams.delete('speed')
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+    }
     let active = true
     const unauthorized = () => {
       setUser(null)

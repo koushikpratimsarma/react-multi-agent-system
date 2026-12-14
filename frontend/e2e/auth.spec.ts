@@ -1,16 +1,15 @@
 import { expect, test } from '@playwright/test'
 
-for (const path of ['/', '/?mock=1', '/?mock=1&view=research&speed=30']) {
+for (const path of ['/', '/?view=chat', '/?view=research']) {
   test('authentication is required at ' + path, async ({ page }) => {
     await page.goto(path)
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'New here? Create an account' })).toBeVisible()
-    await expect(page.getByRole('link', { name: /mock|replay/i })).toHaveCount(0)
     await expect(page.locator('.research-shell')).toHaveCount(0)
   })
 }
 
-test('an invalid session cannot enter through the former replay URL', async ({ page }) => {
+test('an invalid session cannot enter the workspace', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('access_token', 'expired-token'))
   await page.route('**/api/auth/me', (route) =>
     route.fulfill({
@@ -18,7 +17,7 @@ test('an invalid session cannot enter through the former replay URL', async ({ p
       json: { detail: 'Invalid authentication credentials' },
     }),
   )
-  await page.goto('/?mock=1')
+  await page.goto('/')
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull()
   await expect(page.locator('.research-shell')).toHaveCount(0)
@@ -47,7 +46,7 @@ for (const register of [false, true]) {
           )
         return route.fulfill({ json: { access_token: token, token_type: 'bearer', user } })
       })
-      await page.goto('/?mock=1')
+      await page.goto('/')
       if (register) await page.getByRole('button', { name: 'New here? Create an account' }).click()
       await page.getByLabel('Username', { exact: true }).fill(user.username)
       await page.getByLabel('Password', { exact: true }).fill('StrongTestPassword123')
@@ -56,7 +55,6 @@ for (const register of [false, true]) {
         .click()
       await expect(page.locator('.research-shell')).toBeVisible()
       await expect(page.locator('.account-row')).toContainText(user.username)
-      await expect(page.getByText('Mock replay', { exact: true })).toHaveCount(0)
       expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBe(token)
       await page.getByRole('button', { name: 'Sign out', exact: true }).click()
       await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
@@ -78,10 +76,51 @@ test('a protected API rejection returns an authenticated user to login', async (
       json: { detail: 'Token expired' },
     }),
   )
-  await page.goto('/?mock=1')
+  await page.goto('/')
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Find evidence')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await expect(page.locator('.research-shell')).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull()
 })
+
+for (const scenario of [
+  { path: '/?mock=1', clean: '/', signedIn: false },
+  {
+    path: '/?mock=1&view=research&speed=30#research-main',
+    clean: '/?view=research#research-main',
+    signedIn: false,
+  },
+  {
+    path: '/?mock=1&view=research&speed=30#research-main',
+    clean: '/?view=research#research-main',
+    signedIn: true,
+  },
+]) {
+  test(
+    'cleans obsolete URL parameters for ' +
+      (scenario.signedIn ? 'a signed-in user' : 'a visitor') +
+      ' at ' +
+      scenario.path,
+    async ({ page }) => {
+      if (scenario.signedIn) {
+        await page.addInitScript(() =>
+          localStorage.setItem('access_token', 'navigation-test-token'),
+        )
+        await page.route('**/api/auth/me', (route) =>
+          route.fulfill({ json: { id: 707, username: 'Researcher' } }),
+        )
+        await page.route('**/conversations', (route) => route.fulfill({ json: [] }))
+      }
+      await page.goto(scenario.path)
+      await expect(page).toHaveURL(new URL(scenario.clean, page.url()).href)
+      if (scenario.signedIn) {
+        await expect(page.locator('.research-shell')).toBeVisible()
+        await expect(page.getByLabel('Research question', { exact: true })).toBeVisible()
+      } else {
+        await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+        await expect(page.locator('.research-shell')).toHaveCount(0)
+      }
+    },
+  )
+}
