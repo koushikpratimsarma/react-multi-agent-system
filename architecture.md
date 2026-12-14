@@ -189,7 +189,7 @@ sequenceDiagram
     Graph-->>UI: Understanding / generating plan events
     Graph->>DB: Checkpoint at approval interrupt
     API-->>UI: deep_research_plan
-    Note over UI,API: First stream ends; research has not started
+    Note over UI,API: First stream ends. Research has not started.
     User->>UI: Edit questions and approve
     UI->>API: POST /deep-research/approve
     API->>DB: Validate phase and create execution run
