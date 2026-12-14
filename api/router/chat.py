@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request
 
 from fastapi import HTTPException, status
 from fastapi.responses import StreamingResponse
-
+from langchain_core.runnables import RunnableConfig
 from typing import Any
 from langgraph.types import Command
 from agents.deep_research.workflow import create_deep_research_workflow
@@ -150,7 +150,7 @@ async def approve_deep_research(
                     checkpointer
                 )
 
-                config = {
+                config: RunnableConfig = {
                     "configurable": {
                         "thread_id": deep_thread_id,
                         "run_id": run_id,

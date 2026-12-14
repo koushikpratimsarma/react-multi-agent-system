@@ -598,4 +598,3 @@ if (logoutBtn) {
 }
 
 initSession();
-

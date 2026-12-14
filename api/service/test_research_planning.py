@@ -2,8 +2,9 @@
 import ast
 import asyncio
 import json
+import logging
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -273,6 +274,8 @@ class PlanningStreamTests(unittest.IsolatedAsyncioTestCase):
         save = AsyncMock()
         namespace = {
             "json": json, "datetime": datetime, "timezone": timezone,
+            "asyncio": asyncio, "aclosing": aclosing, "logging": logging,
+            "PLAN_GENERATION_TIMEOUT_SECONDS": 30, "__name__": __name__,
             "ChatRequest": object, "Request": object, "POSTGRES_URI": "test",
             "conversation_messages": conversation_messages,
             "AsyncPostgresSaver": SimpleNamespace(from_conn_string=connection),

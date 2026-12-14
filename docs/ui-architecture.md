@@ -26,16 +26,16 @@ All feature code is in `frontend/src/features/research/`.
 | PastTurn.tsx | Memoized earlier conversation turns with stable citation/inspector callbacks; old reports do not reparse on every new token |
 | ChatActivity.tsx / Composer.tsx | Compact chat work disclosures, measured usage and a shared follow-up composer |
 | ResearchControls.tsx | Editable plan questions, add/remove controls, validation, approval and live steering with failed-task retry |
-| NewResearch.tsx | Query composer, example prompts and explicit mock replay controls |
+| NewResearch.tsx | Chat and Deep Research welcome screens |
 | RunHeader.tsx / RunNotices.tsx | Real counters, elapsed time, cancellation, failures, rate limits and connection states |
 | Timeline.tsx / ToolCard.tsx | Observed phases, overlapping calls, honest error history and expandable tool input/output |
 | Report.tsx / Citation.tsx | Markdown AST citation transform, sanitized report, hover previews, source selection and Markdown copying |
-| Sources.tsx | Searchable evidence list, claim-specific supporting passage and raw tool inspector |
+| Sources.tsx | Searchable evidence list, supporting passages and readable step details |
 | Sidebar.tsx | Searchable sessions grouped by local calendar dates |
 | VirtualList.tsx | Measured TanStack virtualization for more than 100 calls or sources |
 | primitives.tsx | Pane error boundaries, clipboard feedback and focus-managed Radix mobile dialogs |
 | JsonView.tsx | Lazy, syntax-highlighted JSON rendered as React nodes |
-| fixtures.ts | Timed three-minute research fixture and abortable replay |
+| fixtures.ts | Research event data used only by automated tests |
 | research.css | Shared light/dark palette, spacing, typography, radii, shadows and base layout |
 | features.css / workspace.css / conversation.css | Activity, evidence, report, responsive and print styles |
 
@@ -137,14 +137,14 @@ The empty view provides query examples. Connecting uses skeletons. Running, awai
 
 Scroll-follow stops when the user reads earlier content. Jump to latest restores it. Sources and inspector have their own scrolling and isolated error boundaries.
 
-Events batch every 50ms. Timeline items are memoized; completed tool timers do not keep changing. The Markdown body receives only report/evidence data and a stable source callback, avoiding reparsing on every activity update. Report and raw JSON views are lazy loaded. Lists virtualize beyond 100 underlying calls/sources, including very large overlapping groups. Virtual positioning uses measured DOM transforms and spacer heights rather than per-card presentational inline styles.
+Events batch every 50ms. Timeline items are memoized; completed tool timers do not keep changing. The Markdown body receives only report/evidence data and a stable source callback, avoiding reparsing on every activity update. The report view is lazy loaded. Lists virtualize beyond 100 underlying calls/sources, including very large overlapping groups. Virtual positioning uses measured DOM transforms and spacer heights rather than per-card presentational inline styles.
 
-Development React Profiler samples appear as Performance entries named research-render. Browser tests collect these durations while exercising the stream. Checkpoints debounce local writes and use a user-specific key; mock checkpoints use a separate namespace. Storage failures leave the current run usable and show a recovery message. Saved research remains on the device until browser storage is cleared.
+Development React Profiler samples appear as Performance entries named research-render. Browser tests collect these durations while exercising the stream. Checkpoints debounce local writes and use a user-specific key; the workspace always requires authentication. Storage failures leave the current run usable and show a recovery message. Saved research remains on the device until browser storage is cleared.
 
 ## Adding a new tool card
 
 1. Prefer the existing generic tool card. Send tool_call_started with a stable callId, clear summary, name and input; use the same ID for progress, finish or failure.
-2. Add an icon/name rule to ToolIcon and a tool-specific preview component only when it adds useful structure, such as code execution output. Keep raw details behind disclosure.
+2. Add an icon/name rule to ToolIcon and a tool-specific preview component only when it adds useful structure, such as code execution output. Keep technical provider identifiers out of user-facing labels.
 3. Associate source_found records with toolId. Supply resultCount or httpStatus only when actually observed.
 4. If a new structured payload is required, add it to the relevant Zod event variant, infer its TypeScript type, and project it in the pure reducer. Do not mutate component state directly from a tool callback.
 5. Extend the legacy adapter only if the wire format requires it. Include question/attempt scope to avoid correlating concurrent same-name calls incorrectly.
@@ -174,26 +174,11 @@ These additions are still needed to close the remaining server guarantees:
 
 The frontend offers GET replay only when the backend advertises it and validates the replay URL against the configured API origin before attaching credentials. It never automatically repeats a creation POST to reconnect. A legacy network interruption or full page reload preserves its checkpoint and explains that retry starts a new attempt. Switching modes or selecting another conversation does not close the connection or require backend resume.
 
-## Running locally
+## Local development and test fixtures
 
-From frontend:
+Run `npm run dev` after setting `VITE_API_BASE_URL` for the backend origin. Register or log in before entering the workspace.
 
-```powershell
-npm ci
-npm run dev
-```
-
-Configure VITE_API_BASE_URL in frontend/.env.local when FastAPI runs on a different origin. The default empty value uses the frontend origin; production can route API paths through its web server. No API host or credentials are hardcoded.
-
-For the independent replay:
-
-```powershell
-npm run dev:mock
-```
-
-Open the printed local URL with `/?mock=1`. The default fixture lasts three minutes. The UI offers 10x and 30x replay, a completed-report scenario and cancellation during writing. All passages and findings are visibly illustrative fixtures, not verified quotations. Query parameter `speed=30` is convenient for review.
-
-Production builds require explicit VITE_ENABLE_MOCK_REPLAY=true to expose `?mock=1`. See frontend/.env.example. Normal authentication remains required for real requests.
+Mock replay controls, the `dev:mock` script, and the `?mock=1` authentication bypass have been removed. Event fixtures remain test data and are not an application mode. Browser tests authenticate test sessions and use API interception or saved canonical events. See [../README.md](../README.md) for setup and [../architecture.md](../architecture.md) for the API workflow.
 
 ## Verification
 
@@ -208,15 +193,16 @@ npm run test:e2e
 
 Install the Playwright browser with `npm exec playwright install chromium` when needed. PLAYWRIGHT_CHANNEL=chrome can use an installed Chrome instead; the default Chromium channel uses Playwright's full browser build. PLAYWRIGHT_BASE_URL can point the tests at an existing preview.
 
-Verified in this workspace:
+Regression coverage includes event ordering/deduplication, failure and cancellation, citation integrity, sanitized Markdown, SSE parsing/correlation, plan editing, steering rejection, authenticated entry, conversational replies, completed-report downloads, responsive views, and stream continuity while switching modes.
 
-- 37 unit/component tests: deterministic replay, duplicate/out-of-order events, failure, cancellation, resume, source aliases, rigorous citation numbering, claim-specific passage selection, unsafe Markdown, SSE parsing/correlation, chat usage/completion, edited plan approval, question limits and steering rejection.
-- 25 Playwright tests cover run/timeline/citation/copy controls, absence of Download/Print, cancellation, authenticated planning/approval, edited plans, live steering, rate limits, network loss, checkpoint reopening, virtualization, new-topic isolation, unanswered history turns and actual stream continuity while switching modes. Normal chat and research screenshots cover desktop/tablet/mobile in light/dark.
-- Screenshot review at 1440x1000, 900x1100 and 390x844. Corrected narrow phase overflow, mobile text spacing and competing citation popover/source-sheet behavior.
-- Eleven Python regressions cover chat context, current-query isolation, model usage/public text, cancellation ownership, acknowledgement ordering, planning/disconnect cleanup, and cancellation of the real workflow’s parallel question tasks. Run with `python -B -m unittest api.service.test_chat_context api.service.test_research_cancellation -v`.
-- No app console warnings/errors in the successful research/citation browser flow.
+Backend regressions cover chat context, current-query isolation, public model usage/text, planning format retries, timeout/disconnect cleanup, cancellation ownership, acknowledgement ordering, and cleanup of parallel question tasks. Run both suites from the repository root:
 
-Local screenshots for both modes at desktop, tablet and mobile sizes in light/dark themes are in frontend/artifacts/screenshots/. Playwright HTML reports and traces live under its ignored report directories. These review artifacts are intentionally excluded from Git. Download and Print are absent from the application.
+```powershell
+python -B -m unittest discover -s api/service -p "test_*.py"
+python -B -m unittest discover -s tests -p "test_*.py"
+```
+
+Screenshots live in frontend/artifacts/screenshots/. Playwright reports and traces remain in ignored output directories. Report downloads are available for completed research reports; conversational replies do not show the download action.
 
 Real provider/database execution was not verified with an authenticated backend account. Browser integration tests intercept the existing endpoints with contract fixtures; they verify the real client transport and approval behavior, not provider availability. Server-side resume, exact live claim passages and all-agent usage totals require the additions above. Backend cancellation and ownership are covered by isolated tests; a live provider/database deployment still needs an integration check.
 

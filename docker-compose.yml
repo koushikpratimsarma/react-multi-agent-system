@@ -28,8 +28,13 @@ services:
 
     environment:
       TAVILY_API_KEY: ${TAVILY_API_KEY}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
       EXA_API_KEY: ${EXA_API_KEY}
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-nvidia}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_BASE_URL: ${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      NVIDIA_MODEL: ${NVIDIA_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      RESEARCH_CONCURRENCY: ${RESEARCH_CONCURRENCY:-4}
 
       JWT_SECRET: ${JWT_SECRET}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
@@ -53,12 +58,12 @@ services:
   nginx:
     image: nginx:alpine
 
-    # Single public entry point. Configurable with NGINX_PORT in .env.
     ports:
       - "${NGINX_PORT:-8080}:80"
 
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
 
     depends_on:
       - app

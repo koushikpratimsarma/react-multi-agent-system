@@ -2,10 +2,13 @@
 """Chat orchestration service."""
 
 import json
+import logging
+from contextlib import aclosing
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import Request
 import asyncio
+from langchain_core.runnables import RunnableConfig
 from fastapi import HTTPException, status
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from agents.deep_research.workflow import create_deep_research_workflow
@@ -23,6 +26,9 @@ from db.database import (
     get_messages,
     verify_conversation_owner,
 )
+
+
+PLAN_GENERATION_TIMEOUT_SECONDS = 30
 
 
 def encode_stream_event(event: dict) -> str:
@@ -156,43 +162,59 @@ async def _create_chat_stream(
             content=request.message,
             agent_name=None,
         )
-        deep_research_workflow = create_deep_research_workflow(
-            checkpointer
-        )
         # DEEP RESEARCH EXECUTION
         if request.mode == "deep_research":
-
+            deep_research_workflow = create_deep_research_workflow(checkpointer)
             deep_thread_id = f"{thread_id}_deep_research"
 
-            workflow_config = {
+            workflow_config: RunnableConfig = {
                 "configurable": {
                     "thread_id": deep_thread_id,
                 }
             }
 
-            async for chunk in deep_research_workflow.astream(
-                {
-                    "query": request.message,
-                    "messages": messages,
-                    "response": None,
-                    "error": None,
-                    "plan": None,
-                    "approved_plan": None,
-                    "research_findings": [],
-                    "final_report": None,
-                    "status": "pending",
-                },
-                config=workflow_config,
-                stream_mode=["updates", "custom"],
-                version="v2",
-            ):
-                if chunk.get("type") == "custom":
-                    yield encode_stream_event({
-                        "type": "deep_research_progress",
-                        "data": chunk.get("data"),
-                    })
+            try:
+                async with asyncio.timeout(PLAN_GENERATION_TIMEOUT_SECONDS):
+                    async with aclosing(deep_research_workflow.astream(
+                        {
+                            "query": request.message,
+                            "messages": messages,
+                            "response": None,
+                            "error": None,
+                            "plan": None,
+                            "approved_plan": None,
+                            "research_findings": [],
+                            "final_report": None,
+                            "status": "pending",
+                        },
+                        config=workflow_config,
+                        stream_mode=["updates", "custom"],
+                        version="v2",
+                    )) as plan_stream:
+                        async for chunk in plan_stream:
+                            if chunk.get("type") == "custom":
+                                yield encode_stream_event({
+                                    "type": "deep_research_progress",
+                                    "data": chunk.get("data"),
+                                })
+                    final_state = await deep_research_workflow.aget_state(workflow_config)
+            except TimeoutError:
+                error_message = "Creating the research plan took too long. Please try again or switch to Chat for a direct answer."
+            except Exception:
+                logging.getLogger(__name__).exception("Research planning failed")
+                error_message = "Could not create the research plan. Please try again or switch to Chat for a direct answer."
+            else:
+                error_message = None
+            if error_message:
+                if completion is not None:
+                    completion["phase"] = "failed"
+                yield encode_stream_event({
+                    "type": "deep_research_progress",
+                    "data": {"event": "planning_failed", "message": error_message, "status": "error"},
+                })
+                yield encode_stream_event({"type": "error", "data": {"message": error_message}})
+                return
 
-            final_state = await deep_research_workflow.aget_state(workflow_config)
             if final_state.values.get("status") == "failed":
                 if completion is not None:
                     completion["phase"] = "failed"

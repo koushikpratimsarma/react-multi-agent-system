@@ -244,6 +244,8 @@ For greetings, identity questions, casual conversation, or missing essential det
 
 The prompt asks for 3-8 distinct questions. The schema accepts 3-20, supporting edited plans and the overall question ceiling. A validator removes leading numbering. The frontend also validates trimmed question length on approval.
 
+The planning service applies a **30-second timeout** and closes its graph stream on failure or cancellation. Timeout/provider failures become explicit error events and a failed planning run.
+
 Invalid structured output gets up to **three total attempts**, with format-correction instructions. Exhaustion raises `PlanningOutputError` and becomes a failed planning state. These retries catch output parsing/validation failures, not all provider failures.
 
 When streamed partial output first contains plan fields, the callback emits `plan_generation_started`. The UI changes from "Understanding your request..." to "Generating research plan..." based on observed model output.
@@ -590,19 +592,17 @@ npm run dev
 
 When the frontend and API use separate origins, set `VITE_API_BASE_URL` in the frontend environment. The checked-in Vite configuration has no API proxy.
 
-### Container topology and concrete wiring gaps
+### Container topology and schema compatibility
 
 Compose declares PostgreSQL, the API, and Nginx. The API exposes port 8000 internally; Nginx publishes the configurable host port. PostgreSQL publishes host port 5433 to container port 5432.
 
+Nginx serves the host's `frontend/dist` directory and proxies authenticated API/SSE routes. Both exact and nested Chat/conversation paths are matched. Build the frontend on the host with a same-origin API base before starting Compose; the Dockerfile's build stage does not populate that bind-mounted directory.
+
+Compose passes NVIDIA/OpenAI provider settings and per-run concurrency to the app. The selected provider defaults to NVIDIA.
+
 Nginx disables stream buffering/cache and sets one-hour send/read timeouts. Additional proxies must preserve streaming delivery.
 
-The inspected deployment files have these gaps:
-
-1. **Frontend serving:** the Dockerfile builds the frontend in a separate stage but does not copy its output into the final image. `api/main.py` has no static mount/SPA fallback, and Nginx proxies all paths to FastAPI. Complete containerized UI serving requires additional wiring.
-2. **Provider variables:** Compose passes OpenAI/Tavily/Exa values but not `MODEL_PROVIDER` or NVIDIA settings, while code defaults to NVIDIA. Align container environment with the selected provider.
-3. **Fresh database schema:** save/read functions use `chat_messages.activity` and `chat_messages.sources`, but `init_db()` does not create those columns. No corresponding migration was found. Reconcile the schema before using message persistence on a fresh database.
-
-These describe the source as inspected; creating this document does not fix these deployment gaps.
+A fresh database still needs schema reconciliation: save/read functions use `chat_messages.activity` and `chat_messages.sources`, but `init_db()` does not create those columns. Apply the compatibility SQL documented in [README.md](README.md) before using conversations on a new database.
 
 ## 15. Constraints technical maintainers should know
 
@@ -696,4 +696,4 @@ The files agents/deep_research/test_planner.py and test_workflow.py are manual l
 | No report download | Turn mode, completed state, `reportKind="research"` |
 | Reload loses active work | Local checkpoint and missing durable resume API |
 | Fresh DB save fails | Missing activity/sources columns |
-| Container root does not show UI | Build output copy, static serving, proxy routes |
+| Container root does not show UI | Host frontend/dist build, static mount, proxy routes |
