@@ -11,9 +11,8 @@ A research application with a React frontend, a FastAPI backend, specialized AI 
 - **Accounts and history:** register, log in, and reopen conversations stored in PostgreSQL.
 - **Streaming:** authenticated HTTP POST requests return server-sent events (SSE).
 - **Reports:** copy responses or download completed research reports as Markdown.
-- **Conversational requests:** greetings and identity questions can receive ordinary replies even when Deep Research is selected.
 
-This application mounts the TypeScript frontend through [frontend/src/main.tsx](frontend/src/main.tsx) and [App.tsx](frontend/src/App.tsx). The older JSX files remain in the repository but are not the active interface. See [architecture.md](architecture.md) for the complete technical workflow.
+check [architecture.md](architecture.md) for the complete technical workflow.
 
 ## How a request works
 
@@ -27,8 +26,6 @@ This application mounts the TypeScript frontend through [frontend/src/main.tsx](
 8. Findings are synthesized into a final report, streamed to the browser, and saved with activity and sources.
 
 The default question concurrency is four, configurable through `RESEARCH_CONCURRENCY`. Plans accept 3-20 questions; steering shares the 20-question ceiling.
-
-The dedicated Deep Research flow requires approval. The supervisor also has a direct deep-agent tool; that Chat delegation does not use the approval graph.
 
 ## Requirements
 
@@ -100,9 +97,7 @@ Create `frontend/.env.local` with:
 VITE_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-This is required when Vite and FastAPI run on separate origins. The current Vite configuration does not define an API proxy. Restart Vite after changing environment values.
-
-For same-origin production hosting through Nginx, leave `VITE_API_BASE_URL` empty when building the frontend. Frontend environment variables are embedded at build time.
+This is required when Vite and FastAPI run on separate origins.
 
 ### 4. Start the API
 
@@ -121,18 +116,6 @@ FastAPI serves the API in this checkout. Starting it alone does not serve the Re
 
 Startup calls `init_db()` to create application tables, and research requests set up LangGraph checkpoint tables.
 
-There is a current schema mismatch: message save/read functions use `chat_messages.activity` and `chat_messages.sources`, but the checked-in table initialization does not create those columns.
-
-On a fresh database, let the API initialize its tables once, then apply the following using a PostgreSQL SQL client before using conversations. Existing databases should also be checked; `IF NOT EXISTS` leaves existing columns intact.
-
-```sql
-ALTER TABLE chat_messages
-    ADD COLUMN IF NOT EXISTS activity JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]'::jsonb;
-```
-
-This compatibility step is needed until table initialization or a schema migration supplies those columns.
-
 ### 6. Start the frontend
 
 In a separate terminal:
@@ -149,10 +132,6 @@ Open `http://127.0.0.1:5173`, create an account or sign in, and select Chat or D
 Registration and login return a JWT. The React interface checks an existing token through `/api/auth/me` before showing authenticated content.
 
 The login screen is rendered by the frontend when no valid session exists. It is not implemented as a FastAPI redirect from `/` to `/login`.
-
-Protected API endpoints require `Authorization: Bearer <token>`. Conversation operations check ownership; an unknown or unowned conversation returns `404`. Passwords use salted PBKDF2-HMAC-SHA256.
-
-Set a real `JWT_SECRET` before deployment. Do not commit backend keys, passwords, or `.env` files.
 
 ## Docker Compose
 
@@ -199,15 +178,6 @@ docker compose up -d --build
 docker compose ps
 docker compose logs -f app
 ```
-
-Nginx publishes `http://localhost:8080` by default. The API container is not published directly on the host. PostgreSQL is published at `localhost:5433`; the application connects internally to `postgres:5432` using the URI constructed by Compose.
-
-Apply the database schema compatibility step above to a fresh container database as well. Verify health, authentication, conversation history, and both research stream endpoints before relying on the deployment.
-
-Nginx matches both exact and nested Chat/conversation API paths, including `/chat`, `/chat/stream`, `/conversations`, and `/conversations/{thread_id}`. Other API paths are proxied separately; frontend routes use the SPA fallback.
-
-The proxy disables buffering for stream routes and uses long timeouts. Preserve those settings when adding another proxy.
-
 To stop containers:
 
 ```powershell
@@ -266,48 +236,3 @@ main.py                 Separate command-line entry point
 
 The CLI is separate from the browser workflow and needs validation against current agent signatures before use. It does not provide the web application's human approval and steering interface.
 
-## Checks
-
-The current frontend package provides:
-
-```powershell
-cd frontend
-npm run build
-npm run lint
-npm test
-npm run test:e2e
-```
-
-Backend regression suites run from the repository root:
-
-```powershell
-python -m unittest discover -s api/service -p "test_*.py"
-python -m unittest discover -s tests -p "test_*.py"
-```
-
-`test_nvidia.py` is a manual live-provider tool-calling check, not an isolated unit test. Running it can call the configured model.
-
-Browser tests use controlled API responses; they do not call live research providers. Build/test success alone does not verify live model credentials or a fresh database.
-
-## Deployment notes
-
-For a hosted deployment, deploy the FastAPI backend and serve the built React assets through a static host or the configured Nginx service. Set the frontend API origin at build time, configure the selected model provider on the backend, and apply the database schema compatibility step.
-
-Use a database URI reachable from the backend environment. For Render deployments, choose the connection address appropriate to the service network; backend environment values must include the selected provider key, Tavily/Exa keys, database URI, and JWT secret.
-
-Research runs in the API process handling the stream. The current implementation has no separate durable worker or event-replay service; request interruption or process restart is not a guaranteed background-continuation mechanism.
-
-## Troubleshooting
-
-| Symptom | Check |
-| --- | --- |
-| Vite returns API errors or HTML | `VITE_API_BASE_URL`; Vite has no configured API proxy |
-| API refuses to start | Required keys, selected model provider, database URI |
-| Conversation save/history fails | Ownership, database connectivity, activity/sources columns |
-| Nginx does not show the UI | Host `frontend/dist` exists and contains the latest build |
-| Conversation list fails | Proxy routing, authentication, and database schema |
-| Research plan fails | Provider access, structured output, backend logs; the current planning service has a 30-second timeout |
-| Steering returns `409` | Execution ID, synthesis already started, or 20-question ceiling |
-| Research stops after interruption | Execution is request-bound; no durable resume service |
-
-Generated screenshots, Playwright reports, and test-result folders are local verification artifacts. They should not be included as application source.
