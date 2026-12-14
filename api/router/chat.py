@@ -12,7 +12,10 @@ from langgraph.types import Command
 from agents.deep_research.workflow import create_deep_research_workflow
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from api.schemas.chat import ChatRequest, ChatResponse, ResearchApprovalRequest, ResearchSteeringRequest
-from agents.deep_research.run_queue import start_run, add_question, finish_run
+from agents.deep_research.run_queue import start_run, add_question, finish_run, request_cancellation, run_phase
+from agents.deep_research.cancellation import controlled_stream
+from pydantic import BaseModel
+import asyncio
 from agents.deep_research.planner import ResearchPlan
 from pydantic import ValidationError
 from api.service.chat import (
@@ -120,16 +123,14 @@ async def approve_deep_research(
     if request.approved:
         resume_data["plan"] = request.plan
 
+    try:
+        run_id = await start_run(request.thread_id, len(request.plan["research_questions"]), require_approval=True) if request.approved else None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
     async def approval_stream():
-        run_id = None
         activity_events = []
         retrieved_sources = []
-        try:
-            if request.approved:
-                run_id = await start_run(request.thread_id, len(request.plan["research_questions"]))
-        except Exception:
-            yield f"data: {json.dumps({'type': 'error', 'data': {'message': 'Could not start research.'}})}\n\n"
-            return
 
         yield (
             f"data: {json.dumps({
@@ -244,10 +245,29 @@ async def approve_deep_research(
             )
 
     return StreamingResponse(
-        approval_stream(),
+        controlled_stream(approval_stream(), run_id) if run_id else approval_stream(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
         },
     )
+class ResearchCancelRequest(BaseModel):
+    thread_id: str
+
+
+@router.post("/deep-research/cancel")
+async def cancel_deep_research(request: ResearchCancelRequest, current_user: UserOut = Depends(get_current_user)):
+    if not await verify_conversation_owner(thread_id=request.thread_id, user_id=current_user.id):
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    run_ids = await request_cancellation(request.thread_id)
+    deadline = asyncio.get_running_loop().time() + 5
+    while run_ids:
+        phases = await asyncio.gather(*(run_phase(run_id) for run_id in run_ids))
+        if all(phase not in ("cancel_requested", "planning", "researching", "synthesizing") for phase in phases):
+            break
+        if asyncio.get_running_loop().time() >= deadline:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=202, content={"status": "cancelling"})
+        await asyncio.sleep(0.1)
+    return {"status": "cancelled"}

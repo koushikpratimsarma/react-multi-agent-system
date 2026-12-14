@@ -72,6 +72,8 @@ async def stream_supervisor_agent(
     thread_id,
     user_id,
 ):
+    input_tokens = output_tokens = cached_input_tokens = 0
+    usage_seen = False
     async with aclosing(
         supervisor_agent.astream(
             {"messages": messages},
@@ -138,8 +140,26 @@ async def stream_supervisor_agent(
                             "",
                         )
 
-                        if content:
-                            yield {
-                                "type": "token",
-                                "data": content,
-                            }
+                        if isinstance(content, list):
+                            content = "".join(
+                                block.get("text", "") for block in content
+                                if isinstance(block, dict) and block.get("type") == "text"
+                            )
+                        if isinstance(content, str) and content:
+                            yield {"type": "token", "data": content}
+                        usage = getattr(message_chunk, "usage_metadata", None)
+                        if isinstance(usage, dict):
+                            usage_seen = True
+                            input_tokens += usage.get("input_tokens", 0)
+                            output_tokens += usage.get("output_tokens", 0)
+                            cached_input_tokens += (usage.get("input_token_details") or {}).get("cache_read", 0)
+    if usage_seen:
+        yield {
+            "type": "usage",
+            "data": {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cached_input_tokens": cached_input_tokens,
+                "scope": "supervisor",
+            },
+        }

@@ -18,7 +18,7 @@ function MessageInput({
         <div className="mode-switch mb-3 flex items-center gap-2">
           <button type="button" onClick={() => setChatMode('chat')} disabled={isTyping || isLoading}
             className={`rounded-lg px-4 py-2 text-sm font-medium transition ${chatMode === 'chat' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'} disabled:opacity-50`}>Chat</button>
-          <button type="button" onClick={() => setChatMode('deep_research')} disabled={isTyping || isLoading}
+          <button type="button" onClick={() => { window.location.href = '?' + new URLSearchParams({ view: 'research', ...(message.trim() ? { query: message } : {}) }).toString() }} disabled={isTyping || isLoading}
             className={`rounded-lg px-4 py-2 text-sm font-medium transition ${chatMode === 'deep_research' ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'} disabled:opacity-50`}>Deep Research</button>
         </div>
 

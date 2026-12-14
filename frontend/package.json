@@ -5,25 +5,51 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "lint": "oxlint",
-    "preview": "vite preview"
+    "build": "tsc --noEmit && vite build",
+    "lint": "eslint src/features/research src/App.tsx src/main.tsx --max-warnings 0",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint:legacy": "oxlint",
+    "format": "prettier --write src/features/research src/App.tsx src/main.tsx e2e *.config.ts eslint.config.js tsconfig.json",
+    "format:check": "prettier --check src/features/research src/App.tsx src/main.tsx e2e *.config.ts eslint.config.js tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@radix-ui/react-dialog": "^1.3.4",
+    "@radix-ui/react-popover": "^1.3.4",
     "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-virtual": "^3.14.34",
     "lucide-react": "^1.74.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
+    "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "jsdom": "^31.3.0",
     "oxlint": "^1.90.0",
-    "vite": "^8.3.6"
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.2"
   }
 }

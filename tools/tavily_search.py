@@ -156,6 +156,7 @@ async def tavily_web_search(
                     "published_date",
                     "Not available",
                 ),
+                "snippet": result.get("content", ""),
                 "author": result.get(
                     "author",
                     "Not available",

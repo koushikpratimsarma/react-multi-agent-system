@@ -1,6 +1,5 @@
 import json
 from langchain.agents import create_agent
-from langgraph.checkpoint.memory import InMemorySaver
 from langchain.tools import ToolRuntime, tool
 from langchain.agents.middleware import ToolCallLimitMiddleware
 from config import model
@@ -11,7 +10,6 @@ from tools.crawl_html import crawl_html_page
 from tools.pdf_url_reader import extract_pdf_text
 from agents.arxiv_agent import ask_arxiv_agent
 
-checkpointer = InMemorySaver()
 
 research_agent = create_agent(
     model=model,
@@ -23,7 +21,8 @@ research_agent = create_agent(
     ],
     system_prompt=RESEARCH_AGENT_PROMPT,
     name="research_agent",
-    checkpointer=checkpointer,
+    # Each delegated task receives only its explicit query; no previous task state.
+    checkpointer=False,
     middleware=[
         ToolCallLimitMiddleware(
             run_limit=8,

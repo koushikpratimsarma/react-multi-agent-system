@@ -17,7 +17,7 @@ import useConversations from './hooks/useConversations'
 import useChat from './hooks/useChat'
 
 function App() {
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(() => new URLSearchParams(window.location.search).get('query') ?? '')
   const [chatMode, setChatMode] = useState('chat')
   const messagesEndRef = useRef(null)
   const stickToBottomRef = useRef(true)
@@ -85,7 +85,7 @@ if (!user) {
   return <Auth onAuthSuccess={(data) => setUser(data.user)} />
 }
   return (
-    <div className="app-shell flex h-screen overflow-hidden bg-gray-950 text-gray-100">
+    <div data-theme="dark" className="app-shell flex h-screen overflow-hidden bg-gray-950 text-gray-100">
       {/* Sidebar */}
       <Sidebar
         handleNewChat={handleNewChat}
@@ -105,7 +105,7 @@ if (!user) {
       {/* Main Chat Area */}
       <main className="app-main flex min-w-0 flex-1 flex-col">
         {/* Top Header */}
-        <ChatHeader title={currentChat?.title} onToggleSidebar={() => setMobileNavOpen((open) => !open)} />
+        <ChatHeader draft={message} title={currentChat?.title} onToggleSidebar={() => setMobileNavOpen((open) => !open)} />
 
         {/* Welcome & Chat Section */}
         <section className="flex flex-1 flex-col overflow-hidden">
