@@ -10,12 +10,17 @@ from langgraph.types import interrupt, Command
 from agents.deep_research.agent import deep_research_agent
 from agents.deep_research.planner import (
     ResearchPlan,
+    ResearchReply,
+    PlanningOutputError,
     generate_research_plan,
 )
 
 
 class DeepResearchState(TypedDict):
     query: str
+    messages: list[dict]
+    response: str | None
+    error: str | None
     plan: dict | None
     approved_plan: dict | None
     research_findings: list[dict]
@@ -30,13 +35,40 @@ async def planning_node(
     writer = get_stream_writer()
     writer({
         "event": "planning_started",
-        "message": "Building the research plan",
+        "message": "Understanding the request",
         "status": "in_progress",
     })
 
-    plan = await generate_research_plan(
-        state["query"]
-    )
+    def plan_started():
+        writer({
+            "event": "plan_generation_started",
+            "message": "Generating research plan",
+            "status": "in_progress",
+        })
+
+    try:
+        plan = await generate_research_plan(
+            state["query"], messages=state.get("messages"), on_plan_started=plan_started,
+        )
+    except PlanningOutputError as exc:
+        return {
+            "plan": None,
+            "approved_plan": None,
+            "final_report": None,
+            "response": None,
+            "error": str(exc),
+            "status": "failed",
+        }
+
+    if isinstance(plan, ResearchReply):
+        return {
+            "plan": None,
+            "approved_plan": None,
+            "final_report": None,
+            "response": plan.response,
+            "error": None,
+            "status": "responded",
+        }
 
     writer({
         "event": "planning_completed",
@@ -46,8 +78,15 @@ async def planning_node(
 
     return {
         "plan": plan.model_dump(),
+        "response": None,
+        "error": None,
         "status": "awaiting_approval",
     }
+
+def route_after_planning(state: DeepResearchState) -> str:
+    """Only real research plans enter the approval step."""
+    return "plan" if state["status"] == "awaiting_approval" else "done"
+
 
 def approval_node(
     state: DeepResearchState,
@@ -424,7 +463,9 @@ def create_deep_research_workflow(checkpointer):
 
     # Define workflow connections
     graph.add_edge(START, "planning")
-    graph.add_edge("planning", "approval")
+    graph.add_conditional_edges(
+        "planning", route_after_planning, {"plan": "approval", "done": END},
+    )
     graph.add_conditional_edges(
         "approval",
         route_after_approval,

@@ -57,7 +57,7 @@ async def controlled_stream(source, run_id, completed_phase="completed", *, chec
                 outcome = "failed"
                 raise value
             if kind == "done":
-                outcome = completed_phase
+                outcome = completed_phase() if callable(completed_phase) else completed_phase
                 break
             yield value
     finally:

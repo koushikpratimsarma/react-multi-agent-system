@@ -2,7 +2,6 @@
 """Chat orchestration service."""
 
 import json
-import re
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import Request
@@ -134,6 +133,7 @@ async def _create_chat_stream(
     thread_id: str,
     previous_messages: list[dict],
     http_request: Request,
+    completion: dict | None = None,
 ):
 
     messages = conversation_messages(previous_messages, request.message)
@@ -143,15 +143,6 @@ async def _create_chat_stream(
     )
 
     yield encode_stream_event({"type": "status", "data": "Preparing conversation"})
-
-    # Greetings should remain ordinary chat even when Deep Research is selected.
-    if re.fullmatch(r"\s*(?:hi|hello|hey|hiya|good morning|good afternoon|good evening)[\s!?.]*", request.message, re.IGNORECASE):
-        await async_save_message(thread_id=thread_id, user_id=user_id, role="user", content=request.message, agent_name=None)
-        reply = "Hello! What would you like to explore?"
-        await async_save_message(thread_id=thread_id, user_id=user_id, role="assistant", content=reply, agent_name=None)
-        yield encode_stream_event({"type": "token", "data": reply})
-        yield encode_stream_event({"type": "chat_complete", "data": {}})
-        return
 
     async with AsyncPostgresSaver.from_conn_string(
         POSTGRES_URI
@@ -182,6 +173,9 @@ async def _create_chat_stream(
             async for chunk in deep_research_workflow.astream(
                 {
                     "query": request.message,
+                    "messages": messages,
+                    "response": None,
+                    "error": None,
                     "plan": None,
                     "approved_plan": None,
                     "research_findings": [],
@@ -199,6 +193,32 @@ async def _create_chat_stream(
                     })
 
             final_state = await deep_research_workflow.aget_state(workflow_config)
+            if final_state.values.get("status") == "failed":
+                if completion is not None:
+                    completion["phase"] = "failed"
+                yield encode_stream_event({
+                    "type": "error",
+                    "data": {"message": final_state.values.get("error") or "Research planning failed. Please try again."},
+                })
+                return
+
+            if final_state.values.get("status") == "responded":
+                response = final_state.values.get("response")
+                if not isinstance(response, str) or not response.strip():
+                    raise RuntimeError("The planner returned an empty conversational response.")
+                await async_save_message(
+                    thread_id=thread_id,
+                    user_id=user_id,
+                    role="assistant",
+                    content=response,
+                    agent_name=None,
+                )
+                if completion is not None:
+                    completion["phase"] = "completed"
+                yield encode_stream_event({"type": "token", "data": response})
+                yield encode_stream_event({"type": "chat_complete", "data": {}})
+                return
+
             if final_state.values.get("status") == "awaiting_approval":
                 plan_event = {
                     "type": "deep_research_plan",
@@ -301,11 +321,11 @@ async def _create_chat_stream(
 async def create_chat_stream(request, user_id, user_name, thread_id, previous_messages, http_request):
     from agents.deep_research.cancellation import controlled_stream
     from agents.deep_research.run_queue import start_run
-    source = _create_chat_stream(request, user_id, user_name, thread_id, previous_messages, http_request)
-    greeting = re.fullmatch(r"\s*(?:hi|hello|hey|hiya|good morning|good afternoon|good evening)[\s!?.]*", request.message, re.IGNORECASE)
-    if request.mode == "deep_research" and not greeting:
+    completion = {"phase": "awaiting_approval"}
+    source = _create_chat_stream(request, user_id, user_name, thread_id, previous_messages, http_request, completion)
+    if request.mode == "deep_research":
         run_id = await start_run(thread_id, 0, phase="planning")
-        async for frame in controlled_stream(source, run_id, completed_phase="awaiting_approval"):
+        async for frame in controlled_stream(source, run_id, completed_phase=lambda: completion["phase"]):
             yield frame
     else:
         from contextlib import aclosing

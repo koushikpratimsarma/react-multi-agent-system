@@ -74,6 +74,18 @@ class CancellationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([frame async for frame in stream], ["generated plan"])
         finish.assert_awaited_once_with("plan", "awaiting_approval")
 
+    async def test_conversational_completion_does_not_wait_for_plan_approval(self):
+        phase = {"value": "awaiting_approval"}
+        async def source():
+            phase["value"] = "completed"
+            yield "model reply"
+        finish = AsyncMock(return_value="completed")
+        stream = load_control(AsyncMock(return_value="planning"), finish)(
+            source(), "reply", completed_phase=lambda: phase["value"],
+        )
+        self.assertEqual([frame async for frame in stream], ["model reply"])
+        finish.assert_awaited_once_with("reply", "completed")
+
     async def test_worker_errors_are_not_reported_as_success(self):
         async def source():
             yield "progress"
