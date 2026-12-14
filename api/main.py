@@ -1,5 +1,6 @@
 """FastAPI application assembly."""
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,6 +14,9 @@ from api.router.chat import router as chat_router
 from api.router.conversations import router as conversations_router
 
 
+logger = logging.getLogger("uvicorn.error")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Create the chat_messages / tool_calls / users tables if they do not
@@ -22,7 +26,13 @@ async def lifespan(app: FastAPI):
     # init_db() is intentionally synchronous because the CLI entry point
     # (main.py) also uses it. Running it in a worker thread here keeps the
     # event loop free during startup.
-    await asyncio.to_thread(init_db)
+    logger.info("Initializing database schema.")
+    try:
+        await asyncio.to_thread(init_db)
+    except Exception:
+        logger.exception("Database initialization failed; application startup aborted.")
+        raise
+    logger.info("Database schema ready.")
     yield
 
 

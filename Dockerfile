@@ -38,4 +38,6 @@ COPY . .
 
 EXPOSE 8000
 
-CMD ["uv", "run", "uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=*"]
+# Run the installed server without syncing dependencies during deployment.
+# Render supplies PORT; Docker Compose keeps the existing 8000 default.
+CMD ["sh", "-c", "exec /app/.venv/bin/python -m uvicorn api.main:app --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --forwarded-allow-ips=*"]

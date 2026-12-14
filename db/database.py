@@ -12,8 +12,15 @@ def init_db():
     on Render) without having to create the tables manually first. Existing
     message tables are upgraded without deleting messages or their metadata.
     """
-    with psycopg.connect(POSTGRES_URI) as conn:
+    # Fail startup with a useful error if the database is unreachable or a
+    # migration is blocked by another transaction, rather than waiting forever.
+    with psycopg.connect(
+        POSTGRES_URI,
+        connect_timeout=10,
+    ) as conn:
         with conn.cursor() as cur:
+            cur.execute("SET LOCAL lock_timeout = '10s'")
+            cur.execute("SET LOCAL statement_timeout = '30s'")
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS chat_messages (
