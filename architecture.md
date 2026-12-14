@@ -77,8 +77,6 @@ flowchart TB
 
 Passwords use salted PBKDF2-HMAC-SHA256 with 600,000 iterations. JWT subjects are usernames; the default expiry is 1,440 minutes and the default algorithm is HS256.
 
-There is no mock login bypass: `?mock=1` does not grant access. Users must register, log in, or have a valid existing session.
-
 The app listens for `auth:unauthorized` and returns to login. Streaming, steering, and cancellation paths invoke that handler on `401`. The generic JSON API helper throws on HTTP errors; not every JSON call automatically performs the same logout handling.
 
 ### Endpoint reference
@@ -602,7 +600,7 @@ Compose passes NVIDIA/OpenAI provider settings and per-run concurrency to the ap
 
 Nginx disables stream buffering/cache and sets one-hour send/read timeouts. Additional proxies must preserve streaming delivery.
 
-A fresh database still needs schema reconciliation: save/read functions use `chat_messages.activity` and `chat_messages.sources`, but `init_db()` does not create those columns. Apply the compatibility SQL documented in [README.md](README.md) before using conversations on a new database.
+`init_db()` creates `chat_messages.activity` and `chat_messages.sources` as JSONB columns with empty-array defaults. An idempotent additive migration also supplies missing columns on existing databases without deleting messages or metadata. Startup completes this transaction before serving requests; the application database role needs permission to alter the table. See [README.md](README.md) for deployment and manual repair instructions.
 
 ## 15. Constraints technical maintainers should know
 
@@ -695,5 +693,5 @@ The files agents/deep_research/test_planner.py and test_workflow.py are manual l
 | Unknown citation | Retrieved metadata and reference URL mapping; do not invent a match |
 | No report download | Turn mode, completed state, `reportKind="research"` |
 | Reload loses active work | Local checkpoint and missing durable resume API |
-| Fresh DB save fails | Missing activity/sources columns |
+| Save fails with missing activity/sources columns | Deploy/restart the updated backend so its startup migration runs; check ALTER permission or use README manual repair SQL |
 | Container root does not show UI | Host frontend/dist build, static mount, proxy routes |
