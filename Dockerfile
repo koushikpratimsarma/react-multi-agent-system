@@ -30,9 +30,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
+# Native libraries support local PDF/image OCR; DOCX is read directly in Python.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgl1 libglib2.0-0 libgomp1 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml uv.lock ./
 
 RUN uv sync --frozen
+
+# Download OCR weights at build time, never during an upload request.
+RUN /app/.venv/bin/lit models pull ocria-nano@1.5.1
+
+# Cache the pinned MiniLM weights independently of other application changes.
+COPY documents/__init__.py documents/settings.py documents/embeddings.py ./documents/
+RUN /app/.venv/bin/python -c "from documents.embeddings import get_model; get_model()"
 
 COPY . .
 

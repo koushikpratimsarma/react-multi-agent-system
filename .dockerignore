@@ -29,3 +29,8 @@ dist/
 
 # Logs
 *.log
+# Local frontend dependencies and browser test artifacts are not runtime assets.
+**/node_modules/
+frontend/artifacts/
+frontend/playwright-report/
+frontend/test-results/
