@@ -31,6 +31,7 @@ def init_db():
                     content TEXT NOT NULL,
                     activity JSONB NOT NULL DEFAULT '[]'::jsonb,
                     sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
                 )
                 """
@@ -41,7 +42,8 @@ def init_db():
                 """
                 ALTER TABLE chat_messages
                     ADD COLUMN IF NOT EXISTS activity JSONB NOT NULL DEFAULT '[]'::jsonb,
-                    ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]'::jsonb
+                    ADD COLUMN IF NOT EXISTS sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb
                 """
             )
             cur.execute(
@@ -233,6 +235,7 @@ async def async_save_message(
     agent_name: str = None,
     activity: list = None,
     sources: list = None,
+    attachments: list = None,
 ):
     """Save a message only if the conversation belongs to the user."""
 
@@ -249,9 +252,10 @@ async def async_save_message(
                         agent_name,
                         content,
                         activity,
-                        sources
+                        sources,
+                        attachments
                     )
-                SELECT %s, %s, %s, %s, %s, %s
+                SELECT %s, %s, %s, %s, %s, %s, %s
                 WHERE EXISTS (
                     SELECT 1
                     FROM conversations
@@ -266,6 +270,7 @@ async def async_save_message(
                     content,
                     Jsonb(activity or []),
                     Jsonb(sources or []),
+                    Jsonb(attachments or []),
                     thread_id,
                     user_id,
                 ),
@@ -296,7 +301,8 @@ async def get_messages(
                     cm.agent_name,
                     cm.content,
                     cm.activity,
-                    cm.sources
+                    cm.sources,
+                    cm.attachments
                 FROM chat_messages AS cm
                 INNER JOIN conversations AS c
                     ON cm.thread_id = c.thread_id
@@ -316,6 +322,7 @@ async def get_messages(
                     "agent_name": row["agent_name"],
                     "activity": row["activity"] or [],
                     "sources": row["sources"] or [],
+                    "attachments": row["attachments"] or [],
                 }
                 for row in rows
             ]

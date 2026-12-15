@@ -33,12 +33,14 @@ router = APIRouter()
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
+    http_request: Request,
     current_user: UserOut = Depends(get_current_user),
 ) -> ChatResponse:
     return await create_chat_response(
         request,
         user_id=current_user.id,
         user_name=current_user.username,
+        base_url=str(http_request.base_url).rstrip("/"),
     )
 
 

@@ -19,6 +19,7 @@ from agents.supervisor_agent import (
 )
 from api.schemas.chat import ChatRequest, ChatResponse
 from config import POSTGRES_URI
+from documents.context import attach_to_conversation, include_previews
 from api.service.chat_context import conversation_messages
 from db.database import (
     async_save_message,
@@ -77,6 +78,7 @@ async def prepare_chat_context(
             user_id=user_id,
         )
 
+    await attach_to_conversation(request, user_id, thread_id)
     return thread_id, previous_messages
 
 
@@ -84,6 +86,7 @@ async def create_chat_response(
     request: ChatRequest,
     user_id: int,
     user_name: str,
+    base_url: str = "",
 ) -> ChatResponse:
 
     thread_id, previous_messages = await prepare_chat_context(
@@ -91,7 +94,10 @@ async def create_chat_response(
         user_id,
     )
 
+    document_ids = [str(value) for value in getattr(request, "document_ids", [])]
     messages = conversation_messages(previous_messages, request.message)
+    if document_ids:
+        messages = await include_previews(messages, user_id, document_ids)
 
     async with AsyncPostgresSaver.from_conn_string(
         POSTGRES_URI
@@ -110,12 +116,15 @@ async def create_chat_response(
             role="user",
             content=request.message,
             agent_name=None,
+            attachments=getattr(request, "_submitted_attachments", []),
         )
 
         answer = await ask_supervisor_agent(
             supervisor_agent,
             messages,
             thread_id,
+            **({"document_scope": {"user_id": user_id, "document_ids": document_ids,
+                                  "document_base_url": base_url}} if document_ids else {}),
         )
 
         await async_save_message(
@@ -142,7 +151,10 @@ async def _create_chat_stream(
     completion: dict | None = None,
 ):
 
+    document_ids = [str(value) for value in getattr(request, "document_ids", [])]
     messages = conversation_messages(previous_messages, request.message)
+    if document_ids:
+        messages = await include_previews(messages, user_id, document_ids)
 
     yield (
         f"data: {json.dumps({'type': 'thread_id', 'data': thread_id})}\n\n"
@@ -161,6 +173,7 @@ async def _create_chat_stream(
             role="user",
             content=request.message,
             agent_name=None,
+            attachments=getattr(request, "_submitted_attachments", []),
         )
         # DEEP RESEARCH EXECUTION
         if request.mode == "deep_research":
@@ -170,6 +183,7 @@ async def _create_chat_stream(
             workflow_config: RunnableConfig = {
                 "configurable": {
                     "thread_id": deep_thread_id,
+                    "user_id": user_id,
                 }
             }
 
@@ -178,6 +192,8 @@ async def _create_chat_stream(
                     async with aclosing(deep_research_workflow.astream(
                         {
                             "query": request.message,
+                            "document_ids": document_ids,
+                            "document_base_url": str(http_request.base_url).rstrip("/") if document_ids and http_request else "",
                             "messages": messages,
                             "response": None,
                             "error": None,
@@ -285,6 +301,8 @@ async def _create_chat_stream(
                 messages,
                 thread_id,
                 user_id,
+                **({"document_scope": {"document_ids": document_ids,
+                    "document_base_url": str(http_request.base_url).rstrip("/") if document_ids and http_request else ""}} if document_ids else {}),
             ):
                 if event["type"] == "progress":
                     activity_event = {

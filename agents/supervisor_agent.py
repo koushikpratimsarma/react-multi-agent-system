@@ -8,6 +8,8 @@ from agents.news_agent import ask_news_agent
 from agents.research_agent import ask_research_agent
 from agents.deep_research.agent import ask_deep_research_agent
 from contextlib import aclosing
+from agents.retrieval.agent import ask_retrieval_agent
+from agents.retrieval.prompts import DOCUMENT_USAGE_PROMPT
 
 def create_supervisor_agent(checkpointer, user_name=None):
 
@@ -15,11 +17,12 @@ def create_supervisor_agent(checkpointer, user_name=None):
         model=model,
         tools=[
             ask_web_agent,
+            ask_retrieval_agent,
             ask_research_agent,
             ask_news_agent,
             ask_deep_research_agent,
         ],
-        system_prompt=SUPERVISOR_PROMPT,
+        system_prompt=SUPERVISOR_PROMPT + DOCUMENT_USAGE_PROMPT,
         name="supervisor_agent",
         checkpointer=checkpointer,
         middleware=[
@@ -31,6 +34,7 @@ async def ask_supervisor_agent(
     supervisor_agent,
     messages,
     thread_id,
+    document_scope=None,
 ):
     result = await supervisor_agent.ainvoke(
         {
@@ -38,7 +42,8 @@ async def ask_supervisor_agent(
         },
         config={
             "configurable": {
-                "thread_id": thread_id
+                "thread_id": thread_id,
+                **(document_scope or {}),
             }
         },
     )
@@ -71,6 +76,7 @@ async def stream_supervisor_agent(
     messages,
     thread_id,
     user_id,
+    document_scope=None,
 ):
     input_tokens = output_tokens = cached_input_tokens = 0
     usage_seen = False
@@ -81,6 +87,7 @@ async def stream_supervisor_agent(
                 "configurable": {
                     "thread_id": thread_id,
                     "user_id": user_id,
+                    **(document_scope or {}),
                 }
             },
             stream_mode=["custom", "messages"],

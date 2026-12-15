@@ -14,6 +14,8 @@ from langchain.agents.middleware import TodoListMiddleware
 from langchain.tools import ToolRuntime, tool
 #from langchain.agents.middleware import ToolCallLimitMiddleware
 from config import model
+from agents.retrieval.agent import ask_retrieval_agent
+from agents.retrieval.prompts import DOCUMENT_USAGE_PROMPT
 from prompts import DEEP_RESEARCH_AGENT_PROMPT
 from db.database import async_save_message
 from tools.tavily_search import tavily_web_search
@@ -27,11 +29,12 @@ deep_research_agent = create_deep_agent(
     model=model,
     tools=[
         tavily_web_search,
+        ask_retrieval_agent,
         arxiv_search,
         crawl_html_page,
         extract_pdf_text,
     ],
-    system_prompt=DEEP_RESEARCH_AGENT_PROMPT,
+    system_prompt=DEEP_RESEARCH_AGENT_PROMPT + DOCUMENT_USAGE_PROMPT,
     name="deep_research_agent",
     checkpointer=checkpointer,
     # middleware=[
@@ -98,7 +101,12 @@ async def ask_deep_research_agent(
 
     async for chunk in deep_research_agent.astream(
         {"messages": [{"role": "user", "content": query}]},
-        config={"configurable": {"thread_id": deep_thread_id}},
+        config={"configurable": {
+            "thread_id": deep_thread_id,
+            "user_id": user_id,
+            "document_ids": runtime.config["configurable"].get("document_ids", []),
+            "document_base_url": runtime.config["configurable"].get("document_base_url", ""),
+        }},
         stream_mode=["custom", "updates"],
         version="v2",
     ):

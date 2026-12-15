@@ -28,6 +28,8 @@ def load_service():
             "agents.supervisor_agent", ask_supervisor_agent=AsyncMock(),
             create_supervisor_agent=Mock(), stream_supervisor_agent=Mock()),
         "api.schemas.chat": stub_module("api.schemas.chat", ChatRequest=SimpleNamespace, ChatResponse=SimpleNamespace),
+        "documents.context": stub_module(
+            "documents.context", attach_to_conversation=AsyncMock(), include_previews=AsyncMock()),
         "config": stub_module("config", POSTGRES_URI="unused-test-database"),
         "db.database": stub_module(
             "db.database", async_save_message=AsyncMock(), create_conversation=AsyncMock(),
