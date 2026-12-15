@@ -22,6 +22,9 @@ import { NewResearch } from './NewResearch'
 import { RunHeader } from './RunHeader'
 import { RunNotices } from './RunNotices'
 import { ModeSwitcher, type ConversationMode } from './ModeSwitcher'
+import { AttachmentButton, AttachmentList } from '../attachments/AttachmentPicker'
+import { useAttachments } from '../attachments/useAttachments'
+import '../attachments/attachments.css'
 import { useResearch } from './useResearch'
 import { canSteerResearch } from './model'
 const Report = lazy(() => import('./Report'))
@@ -43,6 +46,8 @@ export default function Workspace({
 }) {
   const research = useResearch(owner),
     { state, selectedId } = research
+  const attachments = useAttachments(state.threadId)
+  const clearAttachments = attachments.clear
   const [conversationMode, setConversationMode] = useState<ConversationMode>(() =>
     new URLSearchParams(location.search).get('view') === 'research' ? 'research' : 'chat',
   )
@@ -128,11 +133,12 @@ export default function Workspace({
   const resetResearch = research.newResearch
   const newResearch = useCallback(() => {
     resetResearch()
+    clearAttachments()
     setMobileSidebar(false)
     sticking.current = true
     setQuery('')
     setTimeout(() => textarea.current?.focus(), 0)
-  }, [resetResearch])
+  }, [resetResearch, clearAttachments])
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (
@@ -178,7 +184,7 @@ export default function Workspace({
   async function submit(event: FormEvent) {
     event.preventDefault()
     const text = query.trim()
-    if (!text || addingTask.current) return
+    if (!text || addingTask.current || attachments.blocked) return
     if (active) {
       if (!steering) return
       const version = draftVersion.current
@@ -205,6 +211,7 @@ export default function Workspace({
       conversationMode,
       previousId: selectedId || undefined,
       threadId: state.threadId,
+      attachments: attachments.consume(),
     })
     setQuery('')
   }
@@ -220,6 +227,7 @@ export default function Workspace({
     selectedId,
     onSelect: (session: Parameters<typeof research.select>[0]) => {
       sticking.current = false
+      clearAttachments()
       void research.select(session)
       setMobileSidebar(false)
     },
@@ -273,15 +281,6 @@ export default function Workspace({
             </strong>
           </div>
           <div className="header-actions">
-            <ModeSwitcher
-              active={conversationMode}
-              onChange={(value) => {
-                setConversationMode(value)
-                const url = new URL(location.href)
-                url.searchParams.set('view', value)
-                history.replaceState(null, '', url)
-              }}
-            />
             <button
               className="icon-button"
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
@@ -342,6 +341,8 @@ export default function Workspace({
                   onRetry={() =>
                     research.start(state.query, {
                       conversationMode: selectedSession?.conversationMode ?? 'research',
+                      threadId: state.threadId,
+                      attachments: state.attachments,
                     })
                   }
                   onReload={() => {
@@ -436,11 +437,43 @@ export default function Workspace({
           <Composer
             initial={!selectedId}
             inputRef={textarea}
+            attachmentControl={
+              <AttachmentButton
+                disabled={active || attachments.atLimit}
+                onAdd={(files) => {
+                  void attachments.add(files)
+                }}
+                onOpen={() => {
+                  void attachments.refresh()
+                }}
+              />
+            }
+            attachmentList={
+              <AttachmentList
+                items={attachments.items}
+                error={attachments.error}
+                disabled={active}
+                onRemove={(item) => {
+                  void attachments.remove(item)
+                }}
+              />
+            }
+            modeControl={
+              <ModeSwitcher
+                active={conversationMode}
+                onChange={(value) => {
+                  setConversationMode(value)
+                  const url = new URL(location.href)
+                  url.searchParams.set('view', value)
+                  history.replaceState(null, '', url)
+                }}
+              />
+            }
             mode={conversationMode}
             value={query}
             onChange={updateQuery}
             onSubmit={submit}
-            disabled={active && !steering}
+            disabled={(active && !steering) || attachments.blocked}
             steering={steering}
             sending={sendingTask}
             hint={composerHint}

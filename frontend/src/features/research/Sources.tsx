@@ -1,3 +1,4 @@
+import { EvidenceLink } from '../attachments/EvidenceLink'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, ExternalLink, FileSearch, Search, SlidersHorizontal, X } from 'lucide-react'
 import { SourceMark } from './Citation'
@@ -65,24 +66,20 @@ function SourceCard({
       <div className="source-date">
         {source.publishedAt ? 'Published ' + source.publishedAt : 'Publication date unavailable'}
       </div>
-      {selected && (
+      {selected && citation?.passage && (
         <div className="source-preview">
-          <span className="eyebrow">
-            {citation?.passage ? 'EXACT SUPPORTING PASSAGE' : 'EVIDENCE PREVIEW'}
-          </span>
-          {citation?.passage ? (
-            <blockquote>{citation.passage}</blockquote>
-          ) : (
-            <p>
-              The backend has not provided an exact supporting passage for this source. Retrieved
-              excerpts above are not claim verification.
-            </p>
-          )}
+          <span className="eyebrow">EXACT SUPPORTING PASSAGE</span>
+          <blockquote>{citation.passage}</blockquote>
         </div>
       )}
-      <a className="source-original" href={source.url} target="_blank" rel="noopener noreferrer">
+      <EvidenceLink
+        className="source-original"
+        href={source.url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
         Open original <ExternalLink size={12} />
-      </a>
+      </EvidenceLink>
     </article>
   )
 }

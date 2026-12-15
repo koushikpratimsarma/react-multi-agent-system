@@ -35,7 +35,8 @@ describe('user-facing research activity', () => {
       )
       fireEvent.click(screen.getByText('Web search', { selector: '.tool-name' }))
       expect(screen.getByRole('heading', { name: 'Web search' })).toBeVisible()
-      expect(screen.getAllByText(/city cooling evidence/)).toHaveLength(2)
+      expect(container.querySelector('.tool-summary')).toHaveTextContent('city cooling evidence')
+      expect(container.querySelector('.activity-query')).toHaveTextContent('city cooling evidence')
       expect(container.textContent).not.toMatch(/tavily|exa|api_key|internal-config|raw lifecycle/i)
       expect(container.querySelector('.json-view')).toBeNull()
     },

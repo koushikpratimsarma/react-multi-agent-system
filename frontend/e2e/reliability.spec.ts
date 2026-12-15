@@ -93,10 +93,8 @@ test('network loss preserves the run without repeating its creation POST', async
     .getByLabel('Research question', { exact: true })
     .fill('Research across a lost connection')
   await page.getByRole('button', { name: 'Start research', exact: true }).click()
-  await expect(page.getByText('Connection interrupted', { exact: true })).toBeVisible()
-  await expect(
-    page.getByText('Live resume is unavailable on this backend. Retry starts a new run.'),
-  ).toBeVisible()
+  await expect(page.getByText('Research interrupted', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Restart research', exact: true })).toBeVisible()
   expect(starts).toBe(1)
 })
 test('completed authenticated research reopens from its saved event stream after reload', async ({
@@ -117,3 +115,63 @@ test('completed authenticated research reopens from its saved event stream after
   ).toBeVisible()
   await expect(page.locator('.tool-card')).toHaveCount(3)
 })
+
+for (const width of [1440, 390]) {
+  test(
+    'restored interrupted research has one compact recovery action at width ' + width,
+    async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 1000 })
+      await openSavedResearch(page, { cancel: true, title: 'Interrupted research' })
+      await page.addInitScript((key) => {
+        const saved = JSON.parse(localStorage.getItem(key)!)
+        const events = saved[0].events
+        for (const event of events) if (event.type === 'run_cancelled') event.acknowledged = false
+        const seq = Math.max(...events.map((event: { seq: number }) => event.seq)) + 1
+        events.push({
+          type: 'connection_changed',
+          state: 'interrupted',
+          id: 'restored-connection',
+          runId: saved[0].session.id,
+          seq,
+          at: Date.now(),
+          message: 'This is a saved checkpoint. The previous connection ended.',
+        })
+        localStorage.setItem(key, JSON.stringify(saved))
+      }, checkpointKey)
+      let starts = 0
+      await page.route('**/chat/stream', (route) => {
+        starts++
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body:
+            'data: ' +
+            JSON.stringify({ type: 'token', data: 'New attempt response.' }) +
+            '\n\n' +
+            'data: ' +
+            JSON.stringify({ type: 'chat_complete', data: {} }) +
+            '\n\n',
+        })
+      })
+      await page.reload()
+      if (width < 768) await page.getByRole('button', { name: 'Open sessions' }).click()
+      await page.getByRole('button', { name: 'Interrupted research', exact: true }).click()
+      const notice = page.locator('.run-notice')
+      await expect(notice).toHaveCount(1)
+      await expect(notice.getByText('Research interrupted', { exact: true })).toBeVisible()
+      await expect(notice.getByRole('button')).toHaveCount(1)
+      await expect(page.getByText('Partial response', { exact: true })).toBeVisible()
+      await page.locator('.thinking-disclosure > summary').click()
+      await expect(page.locator('.work-notes, .reasoning-summary')).toHaveCount(0)
+      await expect(page.getByText(/saved checkpoint|Live resume|Stopped receiving/)).toHaveCount(0)
+      expect((await notice.boundingBox())!.height).toBeLessThan(140)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      expect(starts).toBe(0)
+      await page.screenshot({ path: testInfo.outputPath('compact-recovery.png') })
+      await notice.getByRole('button', { name: 'Restart research', exact: true }).click()
+      await expect(page.getByText('New attempt response.', { exact: true })).toBeVisible()
+      expect(starts).toBe(1)
+    },
+  )
+}

@@ -1,0 +1,115 @@
+.composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.composer-tools .product-mode-switch {
+  margin: 0;
+}
+.attachment-add {
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+}
+.attachment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+.attachment-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 7px 9px;
+  font-size: 12px;
+}
+.attachment-list li > div {
+  min-width: 0;
+}
+.attachment-list small {
+  display: block;
+  max-width: 280px;
+  font-size: 10px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.attachment-name {
+  display: block;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachment-list .failed {
+  border-color: #b94a48;
+}
+.attachment-error {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+.attachment-spinner {
+  animation: attachment-spin 1s linear infinite;
+}
+@keyframes attachment-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .attachment-spinner {
+    animation: none;
+  }
+}
+@media (max-width: 480px) {
+  .composer-tools {
+    gap: 4px;
+  }
+  .composer-tools .product-mode-switch button {
+    gap: 4px;
+    padding: 6px 7px;
+    font-size: 11px;
+  }
+}
+
+.message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.message-attachments li {
+  min-width: 0;
+  max-width: 100%;
+}
+.message-attachments a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: inherit;
+  text-decoration: none;
+  font-size: 12px;
+}
+.message-attachments a:hover {
+  border-color: var(--muted);
+}
+.message-attachments svg {
+  flex-shrink: 0;
+}
+.message-attachments span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

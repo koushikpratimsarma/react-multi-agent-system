@@ -67,8 +67,7 @@
 .thinking-content .activity-section > .section-title,
 .thinking-content .section-hint,
 .thinking-content .phase-note,
-.thinking-content .activity-empty,
-.thinking-content .reasoning-summary {
+.thinking-content .activity-empty {
   display: none;
 }
 .thinking-content .activity-section {
@@ -76,9 +75,6 @@
 }
 .thinking-content .phase-section {
   margin-block: 0 var(--space-4);
-}
-.thinking-content .tool-card {
-  background: var(--surface);
 }
 .usage-note {
   font-size: 11px;
@@ -120,15 +116,98 @@
   border-radius: var(--radius-sm);
   padding: 0 var(--space-2);
 }
-.report-sources ol {
-  margin-top: var(--space-3);
+
+.report-source-strip {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding: 8px 2px 10px;
+  scrollbar-width: thin;
 }
-.report-sources li {
-  padding-block: var(--space-2);
+.report-source-strip > div {
+  flex: 0 0 auto;
 }
-.report-sources li a {
-  margin-left: var(--space-3);
+.report-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  max-width: 210px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
 }
+.report-source-pill:hover,
+.report-source-pill[data-state='open'] {
+  background: var(--subtle);
+  border-color: var(--accent);
+}
+.report-source-pill > span:not(.source-mark) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.report-source-pill small {
+  color: var(--muted);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+.report-source-pill .source-mark {
+  width: 18px;
+  height: 18px;
+  background: transparent;
+}
+.source-pill-preview {
+  z-index: 75;
+  width: min(300px, calc(100vw - 32px));
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.source-pill-preview .citation-source {
+  margin-bottom: 8px;
+}
+.source-pill-preview .citation-source strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.source-pill-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 8px 0;
+  color: var(--muted);
+}
+.source-pill-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.source-pill-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+}
+.source-links-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .plan-review-heading {
   display: flex;
   align-items: center;
@@ -228,9 +307,6 @@
   }
   .plan-review-heading {
     flex-wrap: wrap;
-  }
-  .report-sources li a {
-    display: inline-block;
   }
 }
 

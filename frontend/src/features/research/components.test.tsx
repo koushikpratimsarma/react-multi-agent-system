@@ -52,7 +52,7 @@ describe('research components', () => {
     const props = { number: 9, onSelect: vi.fn() }
     const view = render(<CitationChip {...props} />)
     await userEvent.click(screen.getByRole('button', { name: /Citation 9/ }))
-    expect(await screen.findByText('Source 9 is pending')).toBeVisible()
+    expect(await screen.findByText('Source 9')).toBeVisible()
     view.rerender(
       <CitationChip
         {...props}
@@ -100,4 +100,26 @@ it('does not add placeholder report text to an empty cancelled response', () => 
     <Report state={{ ...emptyRun('r'), status: 'cancelled' }} onSource={vi.fn()} />,
   )
   expect(view.container).toBeEmptyDOMElement()
+})
+
+it('shows the retrieved source excerpt without a technical verification warning', () => {
+  const state = {
+    ...emptyRun('r'),
+    sources: {
+      s: {
+        id: 's',
+        title: 'Evidence',
+        url: 'https://example.org',
+        snippet: 'Retrieved source excerpt.',
+      },
+    },
+    sourceOrder: ['s'],
+  }
+  render(
+    <Sources state={state} selectedSource="s" tab="sources" onTab={vi.fn()} onSource={vi.fn()} />,
+  )
+  expect(screen.getByText('Retrieved source excerpt.')).toBeVisible()
+  expect(
+    screen.queryByText(/backend has not provided|claim verification|EXACT SUPPORTING PASSAGE/i),
+  ).toBeNull()
 })

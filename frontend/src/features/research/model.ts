@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { messageAttachmentSchema, type MessageAttachment } from '../attachments/model'
 
 export const phases = [
   'Planning',
@@ -42,7 +43,12 @@ export const toolSchema = z.object({
   maxAttempts: z.number().int().positive().optional(),
 })
 export const eventSchema = z.discriminatedUnion('type', [
-  z.object({ ...base, type: z.literal('run_started'), query: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal('run_started'),
+    query: z.string(),
+    attachments: z.array(messageAttachmentSchema).optional(),
+  }),
   z.object({
     ...base,
     type: z.literal('run_metadata'),
@@ -169,6 +175,7 @@ export type Citation = {
 export type RunState = {
   id: string
   query: string
+  attachments: MessageAttachment[]
   status: 'idle' | 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
   phase: (typeof phases)[number]
   inferredPhase: boolean
@@ -204,6 +211,7 @@ export function emptyRun(id = ''): RunState {
   return {
     id,
     query: '',
+    attachments: [],
     status: 'idle',
     phase: 'Planning',
     inferredPhase: false,
@@ -282,6 +290,7 @@ function apply(state: RunState, event: RunEvent): RunState {
     case 'run_started':
       s.id = event.runId
       s.query = event.query
+      s.attachments = event.attachments ?? []
       s.startedAt = event.at
       if (!terminal(s)) s.status = 'running'
       break

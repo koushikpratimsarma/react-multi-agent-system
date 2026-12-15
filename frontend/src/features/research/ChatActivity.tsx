@@ -1,4 +1,3 @@
-import { activityText } from './activityPresentation'
 import { memo, type ReactNode } from 'react'
 import { ChevronRight, Sparkles, Square } from 'lucide-react'
 import { duration, type RunState } from './model'
@@ -29,7 +28,7 @@ export const ChatActivity = memo(function ChatActivity({
     state.status === 'running' &&
     !state.stopping &&
     !['offline', 'interrupted', 'reconnecting'].includes(state.connection)
-  if (!active && !count && !state.summaries.length && !state.plan.length) return null
+  if (!active && !count && !state.plan.length) return null
   const phase = state.stopping
     ? 'Stopping…'
     : state.status === 'awaiting_approval'
@@ -68,27 +67,12 @@ export const ChatActivity = memo(function ChatActivity({
                   ? 'Recorded activity'
                   : duration(elapsed)}
             </span>
-            {count > 0 && (
-              <span>
-                {count} {count === 1 ? 'step' : 'steps'}
-              </span>
-            )}
             <ChevronRight size={14} />
           </summary>
           <div className="thinking-content">
             {children}
             {count > 0 && (
               <Timeline state={state} now={now} onInspect={onInspect} onSource={onSource} />
-            )}
-            {state.summaries.length > 0 && (
-              <details className="work-notes">
-                <summary>Updates</summary>
-                <ul>
-                  {state.summaries.map((summary) => (
-                    <li key={summary.id}>{activityText(summary.text)}</li>
-                  ))}
-                </ul>
-              </details>
             )}
             {state.usage && (
               <p className="usage-note">

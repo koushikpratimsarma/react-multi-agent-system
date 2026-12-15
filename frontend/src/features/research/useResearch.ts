@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
+import { messageAttachmentSchema, type MessageAttachment } from '../attachments/model'
 import {
   getConversations,
   getConversationMessages,
@@ -44,6 +45,7 @@ const historySchema = z.object({
       agent_name: z.string().nullable().optional(),
       activity: z.array(z.unknown()).optional(),
       sources: z.array(z.unknown()).optional(),
+      attachments: z.array(messageAttachmentSchema).optional(),
       created_at: z.string().optional(),
     }),
   ),
@@ -283,6 +285,7 @@ export function useResearch(owner: string) {
         conversationMode?: 'chat' | 'research'
         previousId?: string
         threadId?: string
+        attachments?: MessageAttachment[]
       } = {},
     ) => {
       const id = crypto.randomUUID(),
@@ -300,7 +303,7 @@ export function useResearch(owner: string) {
       ])
       setSelectedId(id)
       void perform(id, async (controller) => {
-        send(id, { type: 'run_started', query })
+        send(id, { type: 'run_started', query, attachments: options.attachments })
         send(id, { type: 'connection_changed', state: 'connecting' })
         const adapter = createAdapter(id, emit, 0, (data) => make(id, data))
         let connected = false
@@ -310,6 +313,9 @@ export function useResearch(owner: string) {
             message: query,
             mode: options.conversationMode === 'chat' ? 'chat' : 'deep_research',
             thread_id: options.threadId ?? null,
+            ...(options.attachments?.length
+              ? { document_ids: options.attachments.map((file) => file.id) }
+              : {}),
           },
           (event) => {
             if (!connected) {
@@ -558,11 +564,12 @@ export function useResearch(owner: string) {
         }
         let previousId: string | undefined
         const restoredSessions: Session[] = []
-        for (const [index, { report, query }] of reports.entries()) {
+        for (const [index, { report, query, attachments }] of reports.entries()) {
           const turnId = index === reports.length - 1 ? id : id + ':turn:' + index
           send(turnId, {
             type: 'run_started',
             query,
+            attachments,
             at: Date.parse(session.createdAt ?? '') || Date.now(),
           })
           send(turnId, { type: 'run_metadata', threadId: session.backendId })

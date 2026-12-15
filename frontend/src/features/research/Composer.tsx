@@ -1,5 +1,5 @@
 import { ArrowUp, Layers3, MessageSquareText } from 'lucide-react'
-import type { FormEvent, RefObject } from 'react'
+import type { FormEvent, RefObject, ReactNode } from 'react'
 import type { ConversationMode } from './ModeSwitcher'
 export function Composer({
   mode,
@@ -13,7 +13,13 @@ export function Composer({
   feedback,
   initial = false,
   inputRef,
+  attachmentControl,
+  attachmentList,
+  modeControl,
 }: {
+  attachmentControl?: ReactNode
+  attachmentList?: ReactNode
+  modeControl?: ReactNode
   mode: ConversationMode
   value: string
   onChange: (value: string) => void
@@ -27,8 +33,16 @@ export function Composer({
   inputRef?: RefObject<HTMLTextAreaElement | null>
 }) {
   const inputId = initial ? 'research-query' : 'followup-message'
+  const taskTooLong = steering && value.trim().length > 2000
+  const notice = taskTooLong
+    ? {
+        error: true,
+        text: 'Added tasks can contain up to 2,000 characters. Your full draft is kept.',
+      }
+    : feedback
   return (
     <form className="query-composer followup-composer" onSubmit={onSubmit}>
+      {attachmentList}
       <label className="sr-only" htmlFor={inputId}>
         {initial && mode === 'research' ? 'Research question' : 'Message'}
       </label>
@@ -38,7 +52,6 @@ export function Composer({
         required={initial}
         rows={2}
         value={value}
-        maxLength={steering ? 2000 : 4000}
         onChange={(event) => onChange(event.target.value)}
         placeholder={
           steering
@@ -51,22 +64,27 @@ export function Composer({
                 ? 'Ask a follow-up or start a new topic…'
                 : 'What would you like to research next?'
         }
-        aria-describedby={feedback || hint ? 'composer-feedback' : undefined}
+        aria-describedby={notice || hint ? 'composer-feedback' : undefined}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault()
-            if (!disabled && !sending) event.currentTarget.form?.requestSubmit()
+            if (!disabled && !sending && !taskTooLong) event.currentTarget.form?.requestSubmit()
           }
         }}
       />
       <div className="composer-footer">
-        <span>
-          {mode === 'research' ? <Layers3 size={14} /> : <MessageSquareText size={14} />}
-          {mode === 'research' ? 'Deep research' : 'Chat'}
-        </span>
+        <div className="composer-tools">
+          {attachmentControl}
+          {modeControl ?? (
+            <span>
+              {mode === 'research' ? <Layers3 size={14} /> : <MessageSquareText size={14} />}
+              {mode === 'research' ? 'Deep research' : 'Chat'}
+            </span>
+          )}
+        </div>
         <button
           className="primary"
-          disabled={disabled || sending || !value.trim()}
+          disabled={disabled || sending || !value.trim() || taskTooLong}
           aria-label={
             sending
               ? 'Adding task'
@@ -82,13 +100,13 @@ export function Composer({
           {initial && mode === 'research' && 'Start research'}
         </button>
       </div>
-      {(feedback || hint) && (
+      {(notice || hint) && (
         <p
           id="composer-feedback"
-          className={feedback?.error ? 'error-text composer-feedback' : 'muted composer-feedback'}
-          role={feedback ? (feedback.error ? 'alert' : 'status') : undefined}
+          className={notice?.error ? 'error-text composer-feedback' : 'muted composer-feedback'}
+          role={notice ? (notice.error ? 'alert' : 'status') : undefined}
         >
-          {feedback?.text ?? hint}
+          {notice?.text ?? hint}
         </p>
       )}
     </form>

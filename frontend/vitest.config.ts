@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/features/research/**/*.test.{ts,tsx}'],
+    include: ['src/features/**/*.test.{ts,tsx}'],
     restoreMocks: true,
     maxWorkers: 1,
   },

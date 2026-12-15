@@ -139,9 +139,13 @@ test('sources and tool progress stay collapsed and Copy contains only the respon
   await expect(page.locator('.report-sources')).not.toHaveAttribute('open')
   await expect(page.getByRole('link', { name: 'Open original', exact: true })).toBeHidden()
   await page.locator('.report-sources > summary').click()
+  await page.getByRole('button', { name: 'Source 1: Weather observation', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Open original', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Copy response', exact: true }).click()
-  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(answer)
+  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(
+    'Latest observation from the source. 1 (https://example.org/weather)',
+  )
 })
 
 test('deleting a saved conversation removes server history and the local conversation', async ({

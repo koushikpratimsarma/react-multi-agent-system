@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ResearchPlan } from './ResearchControls'
+import { Composer } from './Composer'
 import { emptyRun, eventSchema, reduceBatch } from './model'
 
 function planState() {
@@ -75,4 +76,22 @@ describe('research controls', () => {
     expect(steer).toHaveBeenCalledOnce()
     expect(steer).toHaveBeenCalledWith('Safety limits')
   })
+})
+
+it('preserves an oversized added-task draft and blocks submission with a clear limit', () => {
+  const text = 'A'.repeat(5000)
+  render(
+    <Composer
+      mode="research"
+      value={text}
+      onChange={vi.fn()}
+      onSubmit={vi.fn()}
+      disabled={false}
+      steering
+    />,
+  )
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue(text)
+  expect(screen.getByRole('textbox', { name: 'Message' })).not.toHaveAttribute('maxlength')
+  expect(screen.getByRole('button', { name: 'Add task' })).toBeDisabled()
+  expect(screen.getByRole('alert')).toHaveTextContent('2,000 characters')
 })

@@ -4,7 +4,7 @@ import { openSavedResearch, selectSavedResearch } from './support/savedResearch'
 
 test('saved research shows parallel work, retry evidence, citations and copy controls', async ({
   page,
-}) => {
+}, testInfo) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
@@ -12,7 +12,7 @@ test('saved research shows parallel work, retry evidence, citations and copy con
   })
   await openSavedResearch(page)
   await page.locator('.thinking-disclosure > summary').click()
-  await expect(page.getByText('2 steps in parallel')).toBeAttached()
+  await expect(page.getByText(/steps in parallel/)).toHaveCount(0)
   await page.locator('[data-tool-id="fetch-1"] summary').first().click()
   await expect(page.getByText('Errors & retries')).toBeVisible()
   const report = page.getByRole('article', { name: 'Research report' })
@@ -24,20 +24,30 @@ test('saved research shows parallel work, retry evidence, citations and copy con
   await expect(page.getByText('EXACT SUPPORTING PASSAGE')).toBeVisible()
   await page.keyboard.press('Escape')
   const downloaded = page.waitForEvent('download')
-  await report.getByRole('button', { name: 'Download report (Markdown)', exact: true }).click()
+  await report.getByRole('button', { name: 'Download report (PDF)', exact: true }).click()
   const file = await downloaded
-  expect(file.suggestedFilename()).toMatch(/\.md$/)
+  expect(file.suggestedFilename()).toMatch(/\.pdf$/)
+  await file.saveAs(testInfo.outputPath('research-report.pdf'))
   const stream = await file.createReadStream()
   const chunks = []
   for await (const chunk of stream!) chunks.push(chunk)
   const content = Buffer.concat(chunks).toString('utf8')
-  expect(content).toContain('## Sources')
-  expect(content).toContain('https://www.epa.gov/')
+  expect(content).toMatch(/^%PDF-/)
+  expect(content).toContain('%%EOF')
+  const layout = await report.evaluate((element) => {
+    const actions = element.querySelector('.report-actions')!
+    const body = element.querySelector('.report-content')!
+    return {
+      below: actions.getBoundingClientRect().top >= body.getBoundingClientRect().bottom,
+      topButtons: element.querySelectorAll('.report-toolbar button').length,
+    }
+  })
+  expect(layout).toEqual({ below: true, topButtons: 0 })
   await page.reload()
   await page
     .getByRole('button', { name: 'How are cities adapting to extreme heat?', exact: true })
     .click()
-  await expect(page.getByRole('button', { name: 'Download report (Markdown)' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Download report (PDF)' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy response', exact: true })).toBeVisible()
   const timings = await page.evaluate(() =>
     performance.getEntriesByName('research-render').map((entry) => entry.duration),

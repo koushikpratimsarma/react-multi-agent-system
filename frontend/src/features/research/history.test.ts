@@ -36,3 +36,17 @@ describe('saved conversation turns', () => {
     ])
   })
 })
+
+it('restores uploaded files on their original user message without repeating them on follow-ups', () => {
+  const attachments = [{ id: '705a0fc7-75ab-4dd4-b837-875e18c8fc02', filename: 'evidence.pdf' }]
+  const turns = conversationTurns(
+    [
+      { role: 'user', content: 'Summarize this file', attachments },
+      { role: 'assistant', content: 'Summary.' },
+      { role: 'user', content: 'What are its limitations?', attachments: [] },
+    ],
+    'Saved chat',
+  )
+  expect(turns[0].attachments).toEqual(attachments)
+  expect(turns[1].attachments).toBeUndefined()
+})

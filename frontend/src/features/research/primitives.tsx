@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode, useRef, useState } from 'react'
+import { Component, type ErrorInfo, type ReactNode, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Copy, X } from 'lucide-react'
 import * as Dialog from '@radix-ui/react-dialog'
 export class PaneBoundary extends Component<
@@ -33,16 +33,25 @@ export function CopyButton({
   text,
   label = 'Copy',
   compact = false,
+  disabled = false,
+  onCopy,
 }: {
   text: string
   label?: string
   compact?: boolean
+  disabled?: boolean
+  onCopy?: () => Promise<void>
 }) {
   const [state, setState] = useState<'idle' | 'copied' | 'error'>('idle')
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(resetTimer.current), [])
   const copy = async () => {
+    clearTimeout(resetTimer.current)
     try {
-      await navigator.clipboard.writeText(text)
+      if (onCopy) await onCopy()
+      else await navigator.clipboard.writeText(text)
       setState('copied')
+      resetTimer.current = setTimeout(() => setState('idle'), 2000)
     } catch {
       setState('error')
     }
@@ -51,6 +60,7 @@ export function CopyButton({
     <button
       className={compact ? 'icon-button' : 'secondary'}
       onClick={copy}
+      disabled={disabled}
       aria-label={
         state === 'copied'
           ? 'Copied'
@@ -58,7 +68,13 @@ export function CopyButton({
             ? 'Copy unavailable, select text manually'
             : label
       }
-      title={state === 'error' ? 'Clipboard unavailable. Select the text to copy it.' : label}
+      title={
+        disabled
+          ? 'Copy is available when the response finishes.'
+          : state === 'error'
+            ? 'Clipboard unavailable. Select the text to copy it.'
+            : label
+      }
     >
       {state === 'copied' ? <Check size={15} /> : <Copy size={15} />}{' '}
       {!compact &&

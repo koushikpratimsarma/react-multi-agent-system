@@ -1,3 +1,4 @@
+import { EvidenceLink } from '../attachments/EvidenceLink'
 import { useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { ExternalLink, FileSearch, Globe } from 'lucide-react'
@@ -31,7 +32,7 @@ export function CitationChip({
   number: number
   source?: Source
   citation?: Citation
-  onSelect: (id: string, citationNumber?: number) => void
+  onSelect?: (id: string, citationNumber?: number) => void
 }) {
   const [open, setOpen] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -50,13 +51,13 @@ export function CitationChip({
         <button
           className={'citation-chip' + (!source ? ' unresolved' : '')}
           aria-label={
-            'Citation ' + number + (source ? ': ' + source.title : ': source metadata unavailable')
+            'Citation ' + number + (source ? ': ' + source.title : ': original link unavailable')
           }
           onPointerEnter={show}
           onPointerLeave={hide}
           onClick={(event) => {
             event.preventDefault()
-            if (source) {
+            if (source && onSelect) {
               setOpen(false)
               onSelect(source.id, number)
             } else show()
@@ -90,32 +91,28 @@ export function CitationChip({
               {passage || source.snippet ? (
                 <blockquote>{passage || source.snippet}</blockquote>
               ) : (
-                <p className="muted">The backend has not supplied a passage for this citation.</p>
+                <p className="muted">Open the original source to read more.</p>
               )}
-              {!passage && (
-                <p className="evidence-note">Claim-level support has not been supplied.</p>
-              )}
-              <a href={source.url} target="_blank" rel="noopener noreferrer">
+              <EvidenceLink href={source.url} target="_blank" rel="noopener noreferrer">
                 Open original <ExternalLink size={12} />
-              </a>
-              <button
-                className="text-button"
-                onClick={() => {
-                  onSelect(source.id, number)
-                  setOpen(false)
-                }}
-              >
-                Inspect source
-              </button>
+              </EvidenceLink>
+              {onSelect && (
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    onSelect(source.id, number)
+                    setOpen(false)
+                  }}
+                >
+                  Inspect source
+                </button>
+              )}
             </>
           ) : (
             <div className="missing-citation">
               <FileSearch size={20} />
-              <strong>Source {number} is pending</strong>
-              <p>
-                This citation has no unambiguous source mapping yet. It will reconcile if the
-                backend supplies one.
-              </p>
+              <strong>Source {number}</strong>
+              <p>An original source link was not included with this reference.</p>
             </div>
           )}
           <Popover.Arrow className="popover-arrow" />

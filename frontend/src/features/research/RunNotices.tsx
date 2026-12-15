@@ -1,5 +1,6 @@
-import { Clock3, Square, TriangleAlert, WifiOff } from 'lucide-react'
+import { Clock3, RotateCcw, Square, TriangleAlert, WifiOff } from 'lucide-react'
 import type { RunState } from './model'
+
 export function RunNotices({
   state,
   chat = false,
@@ -15,90 +16,76 @@ export function RunNotices({
   onRetry: () => void
   onReload: () => void
 }) {
-  const tools = Object.values(state.tools)
+  if (state.status === 'completed') return null
+  const subject = chat ? 'Response' : 'Research'
+  let title: string
+  let message: string
+  let Icon = WifiOff
+  let action: (() => void) | undefined
+  let actionLabel = ''
+
+  // A final outcome takes precedence over stale connection events in saved runs.
+  if (state.status === 'cancelled') {
+    Icon = state.cancelAcknowledged ? Square : WifiOff
+    title = state.cancelAcknowledged ? subject + ' cancelled' : subject + ' interrupted'
+    message = state.cancelAcknowledged
+      ? 'Your available results are kept here.'
+      : 'Your available results are kept here. The request may still be running.'
+    action = onRetry
+    actionLabel = chat ? 'Retry response' : 'Restart research'
+  } else if (state.status === 'failed') {
+    Icon = TriangleAlert
+    title = state.rateLimited ? 'Please try again shortly' : subject + ' could not finish'
+    message = state.error || 'Your available results are kept here.'
+    action = onRetry
+    actionLabel = chat ? 'Retry response' : 'Retry research'
+  } else if (['offline', 'interrupted', 'reconnecting'].includes(state.connection)) {
+    title =
+      state.status === 'idle'
+        ? 'Could not load this conversation'
+        : state.connection === 'reconnecting'
+          ? 'Reconnecting...'
+          : state.connection === 'offline'
+            ? 'You are offline'
+            : subject + ' interrupted'
+    message =
+      state.status === 'idle'
+        ? 'Try loading it again.'
+        : state.connection === 'offline'
+          ? 'Check your connection. Your available results are kept here.'
+          : state.connection === 'reconnecting'
+            ? 'Your available results are kept here.'
+            : 'Your available results are kept here. The request may still be running.'
+    if (state.connection !== 'reconnecting') {
+      action = state.status === 'idle' ? onReload : state.replayUrl ? onResume : onRetry
+      actionLabel =
+        state.status === 'idle'
+          ? 'Try again'
+          : state.replayUrl
+            ? 'Reconnect'
+            : chat
+              ? 'Retry response'
+              : 'Restart research'
+    }
+  } else if (elapsed >= 30 * 60 * 1000 && state.status === 'running') {
+    Icon = Clock3
+    title = chat ? 'Still working...' : 'Still researching...'
+    message = 'This is taking longer than usual. You can review the sources while you wait.'
+  } else return null
+
   return (
-    <>
-      {['offline', 'interrupted', 'reconnecting'].includes(state.connection) && (
-        <div className="notice warning" role="status">
-          <WifiOff size={17} />
-          <div>
-            <strong>
-              {state.connection === 'reconnecting'
-                ? 'Reconnecting to your run'
-                : state.connection === 'offline'
-                  ? 'Network connection lost'
-                  : 'Connection interrupted'}
-            </strong>
-            <p>
-              {state.connectionMessage || 'Received activity and partial results are preserved.'}
-            </p>
-            {state.replayUrl ? (
-              <button className="secondary" onClick={onResume}>
-                Resume from checkpoint
-              </button>
-            ) : (
-              <p>Live resume is unavailable on this backend. Retry starts a new run.</p>
-            )}
-            <button className="secondary" onClick={state.status === 'idle' ? onReload : onRetry}>
-              {state.status === 'idle' ? 'Retry loading' : 'Start a new attempt'}
-            </button>
-          </div>
-        </div>
+    <div className="notice run-notice" role={state.status === 'failed' ? 'alert' : 'status'}>
+      <Icon size={16} aria-hidden="true" />
+      <div className="run-notice-copy">
+        <strong>{title}</strong>
+        <p>{message}</p>
+      </div>
+      {action && (
+        <button className="text-button run-notice-action" onClick={action}>
+          <RotateCcw size={13} aria-hidden="true" />
+          {actionLabel}
+        </button>
       )}
-      {elapsed >= 30 * 60 * 1000 && state.status === 'running' && (
-        <div className="notice">
-          <Clock3 size={18} />
-          <div>
-            <strong>This research is taking a while.</strong>
-            <p>
-              No completion estimate has been supplied. You can keep inspecting the evidence
-              collected so far.
-            </p>
-          </div>
-        </div>
-      )}
-      {state.status === 'failed' && (
-        <div className="notice error" role="alert">
-          <TriangleAlert size={18} />
-          <div>
-            <strong>
-              {state.rateLimited
-                ? chat
-                  ? 'Chat service rate limited'
-                  : 'Research service rate limited'
-                : chat
-                  ? 'Response unavailable'
-                  : 'Research could not finish'}
-            </strong>
-            <p>{state.error}</p>
-            <p>
-              {tools.filter((t) => t.status === 'success').length} tool calls completed.{' '}
-              {state.sourceOrder.length} sources preserved.
-            </p>
-            <button className="secondary" onClick={onRetry}>
-              {chat ? 'Retry response' : 'Retry research'}
-            </button>
-          </div>
-        </div>
-      )}
-      {state.status === 'cancelled' && (
-        <div className="notice">
-          <Square size={17} />
-          <div>
-            <strong>
-              {state.cancelAcknowledged ? 'Research cancelled' : 'Stopped receiving this research'}
-            </strong>
-            <p>
-              {state.cancelAcknowledged
-                ? 'Completed steps, sources, and partial results are preserved.'
-                : 'The stream was closed. The backend has not confirmed that its work stopped. Completed steps and partial results are preserved.'}
-            </p>
-            <button className="secondary" onClick={onRetry}>
-              Start a new attempt
-            </button>
-          </div>
-        </div>
-      )}
-    </>
+    </div>
   )
 }

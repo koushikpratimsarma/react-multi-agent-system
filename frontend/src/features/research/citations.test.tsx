@@ -68,3 +68,102 @@ describe('claim and reference integrity', () => {
     expect(screen.getByText('A different supporting passage for a different claim.')).toBeVisible()
   })
 })
+
+it('keeps each paragraph linked to its own sources and never assigns unrelated evidence', async () => {
+  const { default: Report } = await import('./Report')
+  const { fireEvent, within } = await import('@testing-library/react')
+  const inspect = vi.fn()
+  const state = reduceBatch(emptyRun('r'), [
+    event(1, {
+      type: 'source_found',
+      source: {
+        id: 'web',
+        title: 'Primary web evidence',
+        url: 'https://example.org/evidence',
+      },
+    }),
+    event(2, {
+      type: 'source_found',
+      source: {
+        id: 'file',
+        title: 'report.pdf - Page 4',
+        url: 'https://app.example/api/documents/owned/content?page=4',
+      },
+    }),
+    event(3, {
+      type: 'report_snapshot',
+      reportKind: 'research',
+      text:
+        'First documented finding. [Primary web evidence](https://example.org/evidence)\n\n' +
+        'A file-specific finding. [report.pdf, page 4](https://app.example/api/documents/owned/content?page=4)\n\n' +
+        'Comparison uses both sources. [Web](https://example.org/evidence) [File](https://app.example/api/documents/owned/content?page=4)\n\n' +
+        'A limitation without supplied evidence.',
+    }),
+    event(4, { type: 'run_completed' }),
+  ])
+  const { container } = render(<Report state={state} onSource={inspect} />)
+  const paragraphs = container.querySelectorAll('.report-content > p')
+  expect(paragraphs).toHaveLength(4)
+  expect(
+    within(paragraphs[0] as HTMLElement).getAllByRole('button', { name: /Citation/ }),
+  ).toHaveLength(1)
+  expect(
+    within(paragraphs[1] as HTMLElement).getAllByRole('button', { name: /Citation/ }),
+  ).toHaveLength(1)
+  expect(
+    within(paragraphs[2] as HTMLElement).getAllByRole('button', { name: /Citation/ }),
+  ).toHaveLength(2)
+  expect(
+    within(paragraphs[3] as HTMLElement).queryByRole('button', { name: /Citation/ }),
+  ).toBeNull()
+  fireEvent.click(
+    within(paragraphs[0] as HTMLElement).getByRole('button', { name: /Primary web evidence/ }),
+  )
+  expect(inspect).toHaveBeenLastCalledWith('web', 1)
+  fireEvent.click(
+    within(paragraphs[1] as HTMLElement).getByRole('button', { name: /report.pdf - Page 4/ }),
+  )
+  expect(inspect).toHaveBeenLastCalledWith('file', 2)
+})
+
+it('links arXiv references without changing code examples or explicit links', async () => {
+  const { default: Report } = await import('./Report')
+  const report =
+    'Research [arXiv:2507.21046] and version [arXiv:2507.21046v2].\n\n' +
+    '`[arXiv:2507.21046]`\n\n' +
+    '[Paper page](https://arxiv.org/abs/2507.21046)\n\n' +
+    '[arXiv:2519.12345]'
+  const { container } = render(
+    <Report state={{ ...emptyRun('r'), status: 'completed', report }} onSource={vi.fn()} />,
+  )
+  expect(screen.getByRole('link', { name: 'arXiv:2507.21046' })).toHaveAttribute(
+    'href',
+    'https://arxiv.org/abs/2507.21046',
+  )
+  expect(screen.getByRole('link', { name: 'arXiv:2507.21046v2' })).toHaveAttribute(
+    'href',
+    'https://arxiv.org/abs/2507.21046v2',
+  )
+  expect(container.querySelector('code')!.textContent).toBe('[arXiv:2507.21046]')
+  expect(screen.getByRole('link', { name: 'Paper page' })).toHaveAttribute(
+    'href',
+    'https://arxiv.org/abs/2507.21046',
+  )
+  expect(screen.getByText('[arXiv:2519.12345]')).toBeVisible()
+})
+
+it('removes footnotes and retains their actual source links beside the claims', async () => {
+  const { default: Report } = await import('./Report')
+  const report =
+    'A supported claim[^1]. A related claim[^1].\n\n[^1]: Evidence from [the original](https://example.org/evidence).'
+  const { container } = render(
+    <Report state={{ ...emptyRun('r'), status: 'completed', report }} onSource={vi.fn()} />,
+  )
+  expect(
+    container.querySelectorAll('sup, [data-footnotes], a[data-footnote-backref]'),
+  ).toHaveLength(0)
+  expect(screen.queryByText('Footnotes')).toBeNull()
+  expect(screen.getAllByRole('link', { name: 'the original' })).toHaveLength(2)
+  for (const link of screen.getAllByRole('link', { name: 'the original' }))
+    expect(link).toHaveAttribute('href', 'https://example.org/evidence')
+})

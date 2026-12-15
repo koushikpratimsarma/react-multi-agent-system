@@ -1,4 +1,5 @@
 import { lazy, memo, Suspense, useCallback } from 'react'
+import { MessageAttachments } from '../attachments/MessageAttachments'
 import { ChatActivity } from './ChatActivity'
 import type { RunState } from './model'
 const Report = lazy(() => import('./Report'))
@@ -22,6 +23,7 @@ export const PastTurn = memo(function PastTurn({
   return (
     <section className="previous-turn">
       <div className="user-message">
+        <MessageAttachments items={state.attachments} />
         <p>{state.query}</p>
       </div>
       <ChatActivity

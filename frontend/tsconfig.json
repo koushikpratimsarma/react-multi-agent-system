@@ -15,5 +15,5 @@
     "types": ["vite/client"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src/features/research", "src/App.tsx", "src/main.tsx", "src/test/setup.ts"]
+  "include": ["src/features", "src/App.tsx", "src/main.tsx", "src/test/setup.ts"]
 }

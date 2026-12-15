@@ -1,6 +1,5 @@
-import { activityText } from './activityPresentation'
 import { memo, useMemo } from 'react'
-import { Check, GitBranch, MessageSquareText } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { phases, type RunState, type Source, type Tool } from './model'
 import { ToolCard } from './ToolCard'
 import { VirtualList } from './VirtualList'
@@ -100,7 +99,6 @@ export const Timeline = memo(function Timeline({
       <div className="section-title">
         <span className={'activity-dot ' + (state.status === 'running' ? 'is-live' : '')} />
         <h2>Activity</h2>
-        <span className="muted">{tools.length} steps</span>
         <span className="section-hint">A visible trail from question to answer</span>
       </div>
       {!tools.length && (
@@ -121,12 +119,6 @@ export const Timeline = memo(function Timeline({
         label="Research activity timeline"
         render={(group) => (
           <div className="timeline-step">
-            {group.tools.length > 1 && (
-              <div className="parallel-label">
-                <GitBranch size={13} />
-                {group.tools.length} steps in parallel
-              </div>
-            )}
             <div className={group.tools.length > 1 ? 'parallel-tools' : ''}>
               {group.tools.map((tool) => (
                 <ToolCard
@@ -142,25 +134,6 @@ export const Timeline = memo(function Timeline({
           </div>
         )}
       />
-      {state.summaries.length > 0 && (
-        <details className="reasoning-summary">
-          <summary>
-            <MessageSquareText size={15} />
-            <strong>Work updates</strong>
-            <span className="muted">
-              {state.summaries.length} {state.summaries.length === 1 ? 'update' : 'updates'}
-            </span>
-          </summary>
-          <ul>
-            {state.summaries.map((summary) => (
-              <li key={summary.id}>{activityText(summary.text)}</li>
-            ))}
-          </ul>
-          <p className="muted">
-            Recorded status updates and brief summaries supplied by the agent.
-          </p>
-        </details>
-      )}
     </section>
   )
 })

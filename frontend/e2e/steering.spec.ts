@@ -164,7 +164,7 @@ for (const viewport of [
     await expect(page.locator('.thinking-dots')).toHaveCount(0)
     await expect(input).toHaveValue('Draft for the next report')
     await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
-    await expect(page.getByRole('button', { name: 'Download report (Markdown)' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Download report (PDF)' })).toBeVisible()
     expect(starts).toBe(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })

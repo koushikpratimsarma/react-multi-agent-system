@@ -84,18 +84,6 @@
 .chat-activity .activity-section {
   margin-block: var(--space-3);
 }
-.chat-activity .tool-card {
-  background: var(--surface);
-}
-.chat-activity .tool-disclosure > summary {
-  padding: var(--space-3);
-}
-.chat-activity .reasoning-summary {
-  font-size: 12px;
-}
-.chat-activity .reasoning-summary > summary {
-  display: flex;
-}
 .work-update {
   color: var(--muted);
   font-size: 13px;

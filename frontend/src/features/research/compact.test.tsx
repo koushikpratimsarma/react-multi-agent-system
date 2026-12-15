@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import Report from './Report'
 import { splitResponse } from './reportContent'
@@ -6,7 +6,7 @@ import { emptyRun, eventSchema, reduceBatch } from './model'
 import { ChatActivity } from './ChatActivity'
 
 describe('compact response presentation', () => {
-  it('keeps a model-written Sources appendix separate without changing copied text', async () => {
+  it('keeps a model-written Sources appendix separate while copying only the answer body', async () => {
     const text = 'An answer.\n\n## Sources\n\n[Original source](https://example.org)'
     expect(splitResponse(text)).toEqual({
       body: 'An answer.',
@@ -18,11 +18,16 @@ describe('compact response presentation', () => {
       <Report state={{ ...emptyRun('r'), status: 'completed', report: text }} onSource={vi.fn()} />,
     )
     expect(screen.getByText('An answer.')).toBeVisible()
-    expect(screen.getByRole('link', { name: 'Original source' })).not.toBeVisible()
-    fireEvent.click(screen.getByText('Sources', { exact: true }))
-    expect(screen.getByRole('link', { name: 'Original source' })).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'Open original' })).toBeNull()
+    fireEvent.click(document.querySelector('.report-sources > summary')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Source 1: Original source' }))
+    expect(screen.getByRole('link', { name: 'Open original' })).toHaveAttribute(
+      'href',
+      'https://example.org/',
+    )
+    fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: 'Copy response' }))
-    expect(writeText).toHaveBeenCalledWith(text)
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('An answer.'))
   })
   it('does not hide a middle section followed by another report section', () => {
     const text = '# Sources\n\nHow evidence is collected.\n\n# Findings\n\nThe findings.'
