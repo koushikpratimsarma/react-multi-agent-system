@@ -98,6 +98,23 @@ describe('sent attachments', () => {
     await act(() => result.current.remove(result.current.items[0]))
     expect(remove).toHaveBeenCalledExactlyOnceWith(document.id)
   })
+  it('allows re-uploading files whose saved index needs rebuilding', async () => {
+    vi.spyOn(api, 'list').mockResolvedValue(
+      Array.from({ length: 5 }, (_, i) => ({
+        ...document,
+        id: 'old-' + i,
+        status: 'failed' as const,
+      })),
+    )
+    const upload = vi.spyOn(api, 'upload').mockResolvedValue(document)
+    const { result } = renderHook(() => useAttachments('saved-chat'))
+    await act(() => result.current.refresh())
+    expect(result.current.atLimit).toBe(false)
+    await act(() => result.current.add([new File(['%PDF-1.7'], 'updated.pdf')]))
+    expect(upload).toHaveBeenCalledOnce()
+    expect(result.current.error).toBe('')
+    expect(result.current.items[0].status).toBe('ready')
+  })
   it('counts sent files toward the conversation limit without showing them as drafts', async () => {
     const files = Array.from({ length: 5 }, (_, i) => ({ ...document, id: 'file-' + i }))
     vi.spyOn(api, 'list').mockResolvedValue(files)

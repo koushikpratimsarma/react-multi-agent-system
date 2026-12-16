@@ -1,23 +1,34 @@
-"""Owned uploads, page-aware chunks and Qdrant retrieval."""
+"""Owned uploads, page-aware chunks and scoped PostgreSQL vector retrieval."""
 
+import json
 import logging
-from uuid import uuid4
+import math
+from uuid import UUID, uuid4, uuid5
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from config import POSTGRES_URI
-from documents import settings, vector_store
+from documents import settings
 
 ready = False
+_vector_schema = "public"
 
 
 def init_document_schema() -> bool:
-    global ready
+    global ready, _vector_schema
     try:
         with psycopg.connect(POSTGRES_URI, connect_timeout=10) as conn:
             conn.execute("SET LOCAL lock_timeout = '10s'")
             conn.execute("SET LOCAL statement_timeout = '30s'")
+            # Supabase may install vector in extensions rather than public.
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            namespace = conn.execute(
+                "SELECT n.nspname FROM pg_extension e "
+                "JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'vector'"
+            ).fetchone()[0]
+            vector_type = sql.Identifier(namespace, "vector")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS uploaded_documents (
                     id UUID PRIMARY KEY,
@@ -30,37 +41,53 @@ def init_document_schema() -> bool:
                     error TEXT,
                     pages INTEGER,
                     embedding_model TEXT NOT NULL,
-                    vector_collection TEXT,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
                 )
             """)
-            conn.execute("""
+            conn.execute(
+                sql.SQL("""
                 CREATE TABLE IF NOT EXISTS document_chunks (
                     id UUID PRIMARY KEY,
                     document_id UUID NOT NULL REFERENCES uploaded_documents(id) ON DELETE CASCADE,
                     page INTEGER NOT NULL,
                     ordinal INTEGER NOT NULL,
-                    content TEXT NOT NULL
+                    content TEXT NOT NULL,
+                    embedding {}(384)
                 )
-            """)
-            conn.execute(
-                "ALTER TABLE uploaded_documents ADD COLUMN IF NOT EXISTS vector_collection TEXT"
+            """).format(vector_type)
             )
-            # Remove the previous vector column while preserving originals and text.
-            conn.execute("ALTER TABLE document_chunks DROP COLUMN IF EXISTS embedding")
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS document_vector_deletions (
-                    document_id UUID PRIMARY KEY,
-                    user_id BIGINT NOT NULL
+            conn.execute(
+                sql.SQL(
+                    "ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS embedding {}(384)"
+                ).format(vector_type)
+            )
+            column = conn.execute("""
+                SELECT t.typname, a.atttypmod FROM pg_attribute a
+                JOIN pg_type t ON t.oid = a.atttypid
+                WHERE a.attrelid = 'document_chunks'::regclass
+                AND a.attname = 'embedding' AND NOT a.attisdropped
+            """).fetchone()
+            if column != ("vector", settings.EMBEDDING_DIMENSIONS):
+                raise ValueError("document_chunks.embedding must be vector(384).")
+            # Preserve originals and text; only files without usable vectors need re-uploading.
+            conn.execute(
+                """
+                UPDATE uploaded_documents d SET status = 'failed',
+                    error = 'Please upload this file again to finish updating document search.'
+                WHERE status = 'ready' AND (
+                    embedding_model != %s
+                    OR NOT EXISTS (SELECT 1 FROM document_chunks c WHERE c.document_id = d.id)
+                    OR EXISTS (SELECT 1 FROM document_chunks c
+                               WHERE c.document_id = d.id AND c.embedding IS NULL)
                 )
-            """)
-            conn.execute(
-                """UPDATE uploaded_documents SET status = 'failed',
-                error = 'Please upload this file again to finish updating document search.'
-                WHERE status = 'ready' AND
-                    (vector_collection IS DISTINCT FROM %s OR embedding_model != %s)""",
-                (settings.QDRANT_COLLECTION, settings.EMBEDDING_MODEL),
+            """,
+                (settings.EMBEDDING_MODEL,),
             )
+            # Obsolete external-vector metadata; source data stays in PostgreSQL.
+            conn.execute(
+                "ALTER TABLE uploaded_documents DROP COLUMN IF EXISTS vector_collection"
+            )
+            conn.execute("DROP TABLE IF EXISTS document_vector_deletions")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS conversation_documents (
                     thread_id TEXT NOT NULL REFERENCES conversations(thread_id) ON DELETE CASCADE,
@@ -68,30 +95,39 @@ def init_document_schema() -> bool:
                     PRIMARY KEY (thread_id, document_id)
                 )
             """)
-            conn.execute("""WITH interrupted AS (
+            conn.execute("""
                 UPDATE uploaded_documents SET status = 'failed',
-                error = 'Processing was interrupted. Please upload again.'
+                    error = 'Processing was interrupted. Please upload again.'
                 WHERE status = 'processing' AND created_at < now() - interval '1 hour'
-                RETURNING id, user_id
-            ) INSERT INTO document_vector_deletions (document_id, user_id)
-                SELECT id, user_id FROM interrupted ON CONFLICT DO NOTHING""")
-            conn.execute("""WITH deleted AS (
+            """)
+            conn.execute("""
                 DELETE FROM uploaded_documents d
                 WHERE created_at < now() - interval '1 day'
                 AND NOT EXISTS (SELECT 1 FROM conversation_documents b WHERE b.document_id = d.id)
-                RETURNING id, user_id
-            ) INSERT INTO document_vector_deletions (document_id, user_id)
-                SELECT id, user_id FROM deleted ON CONFLICT DO NOTHING""")
+            """)
+            # Custom JWT ownership is enforced by the backend's owning DB role.
+            # Deny direct Supabase Data API access unless explicit policies are added.
+            for table in (
+                "uploaded_documents",
+                "document_chunks",
+                "conversation_documents",
+            ):
+                conn.execute(
+                    sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(
+                        sql.Identifier(table)
+                    )
+                )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_documents_owner ON uploaded_documents(user_id)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_document_chunks_document ON document_chunks(document_id)"
             )
+        _vector_schema = namespace
         ready = True
     except (psycopg.Error, ValueError):
         logging.getLogger("uvicorn.error").exception(
-            "Document uploads unavailable. Check PostgreSQL connectivity and schema permissions."
+            "Document uploads unavailable. Enable the vector extension and check PostgreSQL schema permissions."
         )
         ready = False
     return ready
@@ -195,6 +231,17 @@ async def list_documents(user_id: int, thread_id: str) -> list[dict]:
         ).fetchall()
 
 
+def _embedding(vector: list[float]) -> str:
+    if (
+        len(vector) != settings.EMBEDDING_DIMENSIONS
+        or not all(math.isfinite(value) for value in vector)
+        or not any(vector)
+    ):
+        raise ValueError("Embeddings must be finite, nonzero 384-dimensional vectors.")
+    # A bound text parameter is cast to the extension's vector type in SQL.
+    return json.dumps(vector, allow_nan=False, separators=(",", ":"))
+
+
 async def finish_document(
     user_id: int,
     document_id: str,
@@ -202,10 +249,12 @@ async def finish_document(
     vectors: list[list[float]],
     pages: int | None,
 ):
+    require_store()
     if len(chunks) != len(vectors) or not chunks:
         raise ValueError("Document chunks and embeddings must be complete.")
+    embeddings = [_embedding(vector) for vector in vectors]
     async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-        # The row lock prevents deletion racing indexing or a duplicate worker.
+        # Serialize indexing and removal; text, vectors and Ready commit together.
         row = await (
             await conn.execute(
                 "SELECT id FROM uploaded_documents WHERE id = %s AND user_id = %s FOR UPDATE",
@@ -215,68 +264,44 @@ async def finish_document(
         if not row:
             return
         await conn.execute(
-            "DELETE FROM document_vector_deletions WHERE document_id = %s",
-            (document_id,),
-        )
-        await conn.execute(
             "DELETE FROM document_chunks WHERE document_id = %s", (document_id,)
         )
         async with conn.cursor() as cur:
             await cur.executemany(
-                """INSERT INTO document_chunks (id, document_id, page, ordinal, content)
-                VALUES (%s, %s, %s, %s, %s)""",
+                sql.SQL("""
+                INSERT INTO document_chunks (id, document_id, page, ordinal, content, embedding)
+                VALUES (%s, %s, %s, %s, %s, %s::{})
+            """).format(sql.Identifier(_vector_schema, "vector")),
                 [
                     (
-                        vector_store.chunk_id(document_id, index),
+                        uuid5(UUID(document_id), str(index)),
                         document_id,
                         chunk["page"],
                         index,
                         chunk["content"],
+                        embeddings[index],
                     )
                     for index, chunk in enumerate(chunks)
                 ],
             )
-        # Commit Ready only after every vector write has been acknowledged.
-        await vector_store.index_document(user_id, document_id, vectors)
         await conn.execute(
-            "UPDATE uploaded_documents SET status = 'ready', error = NULL, pages = %s, "
-            "vector_collection = %s WHERE id = %s",
-            (pages, settings.QDRANT_COLLECTION, document_id),
+            "UPDATE uploaded_documents SET status = 'ready', error = NULL, pages = %s WHERE id = %s",
+            (pages, document_id),
         )
 
 
 async def fail_document(user_id: int, document_id: str, message: str):
     async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
         await conn.execute(
-            """WITH failed AS (
-                UPDATE uploaded_documents SET status = 'failed', error = %s
-                WHERE id = %s AND user_id = %s RETURNING id, user_id
-            ) INSERT INTO document_vector_deletions (document_id, user_id)
-                SELECT id, user_id FROM failed ON CONFLICT DO NOTHING""",
+            "UPDATE uploaded_documents SET status = 'failed', error = %s WHERE id = %s AND user_id = %s",
             (message, document_id, user_id),
         )
-    await flush_vector_deletions()
-
-
-async def flush_vector_deletions():
-    """Retry durable cleanup after failed indexing or removal, including outages."""
-    try:
-        async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-            rows = await (
-                await conn.execute(
-                    "SELECT document_id::text, user_id FROM document_vector_deletions "
-                    "LIMIT 100 FOR UPDATE SKIP LOCKED"
-                )
-            ).fetchall()
-            for document_id, user_id in rows:
-                await vector_store.delete_document(user_id, document_id)
-                await conn.execute(
-                    "DELETE FROM document_vector_deletions WHERE document_id = %s",
-                    (document_id,),
-                )
-    except Exception:
-        logging.getLogger(__name__).exception(
-            "Document vector cleanup will retry on the next startup or upload/removal."
+        await conn.execute(
+            """
+            DELETE FROM document_chunks c USING uploaded_documents d
+            WHERE c.document_id = d.id AND d.id = %s AND d.user_id = %s
+        """,
+            (document_id, user_id),
         )
 
 
@@ -294,8 +319,10 @@ async def bind_documents(user_id: int, thread_id: str, document_ids: list[str]):
             raise PermissionError("Conversation not found.")
         existing = await (
             await conn.execute(
-                "SELECT document_id::text FROM conversation_documents WHERE thread_id = %s",
-                (thread_id,),
+                "SELECT b.document_id::text FROM conversation_documents b "
+                "JOIN uploaded_documents d ON d.id = b.document_id "
+                "WHERE b.thread_id = %s AND d.status = 'ready' AND d.embedding_model = %s",
+                (thread_id, settings.EMBEDDING_MODEL),
             )
         ).fetchall()
         if (
@@ -305,7 +332,7 @@ async def bind_documents(user_id: int, thread_id: str, document_ids: list[str]):
             raise ValueError("A conversation can contain at most five attachments.")
         owned = await (
             await conn.execute(
-                "SELECT id::text, status, embedding_model, vector_collection FROM uploaded_documents "
+                "SELECT id::text, status, embedding_model FROM uploaded_documents "
                 "WHERE user_id = %s AND id = ANY(%s::uuid[]) FOR SHARE",
                 (user_id, document_ids),
             )
@@ -313,10 +340,7 @@ async def bind_documents(user_id: int, thread_id: str, document_ids: list[str]):
         if {row[0] for row in owned} != set(document_ids):
             raise PermissionError("Attachment not found.")
         if any(
-            row[1] != "ready"
-            or row[2] != settings.EMBEDDING_MODEL
-            or row[3] != settings.QDRANT_COLLECTION
-            for row in owned
+            row[1] != "ready" or row[2] != settings.EMBEDDING_MODEL for row in owned
         ):
             raise ValueError(
                 "Wait for attachments to finish processing, or re-upload after an embedding model change."
@@ -366,12 +390,8 @@ async def remove_document(
             )
         await conn.execute(
             """
-            WITH deleted AS (
-                DELETE FROM uploaded_documents d WHERE d.id = %s AND d.user_id = %s
-                AND NOT EXISTS (SELECT 1 FROM conversation_documents b WHERE b.document_id = d.id)
-                RETURNING id, user_id
-            ) INSERT INTO document_vector_deletions (document_id, user_id)
-                SELECT id, user_id FROM deleted ON CONFLICT DO NOTHING
+            DELETE FROM uploaded_documents d WHERE d.id = %s AND d.user_id = %s
+            AND NOT EXISTS (SELECT 1 FROM conversation_documents b WHERE b.document_id = d.id)
         """,
             (document_id, user_id),
         )
@@ -389,13 +409,12 @@ async def previews(user_id: int, document_ids: list[str]) -> list[dict]:
                 (SELECT left(c.content, 1200) FROM document_chunks c
                  WHERE c.document_id = d.id ORDER BY c.page, c.ordinal LIMIT 1) AS preview
             FROM uploaded_documents d WHERE d.user_id = %s AND d.id = ANY(%s::uuid[])
-                AND d.status = 'ready' AND d.embedding_model = %s AND d.vector_collection = %s
+                AND d.status = 'ready' AND d.embedding_model = %s
         """,
                 (
                     user_id,
                     document_ids,
                     settings.EMBEDDING_MODEL,
-                    settings.QDRANT_COLLECTION,
                 ),
             )
         ).fetchall()
@@ -405,44 +424,28 @@ async def search_chunks(
     user_id: int, document_ids: list[str], vector: list[float], limit: int = 8
 ) -> list[dict]:
     require_store()
+    if not document_ids or limit <= 0:
+        return []
+    query = _embedding(vector)
     async with await psycopg.AsyncConnection.connect(
         POSTGRES_URI, row_factory=dict_row
     ) as conn:
-        owned = await (
-            await conn.execute(
-                "SELECT id::text FROM uploaded_documents WHERE user_id = %s "
-                "AND id = ANY(%s::uuid[]) AND status = 'ready' "
-                "AND embedding_model = %s AND vector_collection = %s",
-                (
-                    user_id,
-                    document_ids,
-                    settings.EMBEDDING_MODEL,
-                    settings.QDRANT_COLLECTION,
-                ),
-            )
-        ).fetchall()
-        allowed = [row["id"] for row in owned]
-        if not allowed:
-            return []
-        point_ids = await vector_store.search(user_id, allowed, vector, limit)
-        if not point_ids:
-            return []
-        # Hydrate authoritative text and recheck ownership/readiness after search.
+        # At most five files / 400 chunks each: exact cosine ranking after owner/file
+        # filters avoids approximate-index filtering dropping relevant passages.
         return await (
             await conn.execute(
-                """SELECT d.id::text AS document_id, d.filename, c.page, c.ordinal, c.content
+                sql.SQL("""
+            SELECT d.id::text AS document_id, d.filename, c.page, c.ordinal, c.content
             FROM document_chunks c JOIN uploaded_documents d ON d.id = c.document_id
-            WHERE c.id = ANY(%s::uuid[]) AND d.user_id = %s
-                AND d.id = ANY(%s::uuid[]) AND d.status = 'ready'
-                AND d.embedding_model = %s AND d.vector_collection = %s
-            ORDER BY array_position(%s::uuid[], c.id)""",
-                (
-                    point_ids,
-                    user_id,
-                    allowed,
-                    settings.EMBEDDING_MODEL,
-                    settings.QDRANT_COLLECTION,
-                    point_ids,
+            WHERE d.user_id = %s AND d.id = ANY(%s::uuid[])
+                AND d.status = 'ready' AND d.embedding_model = %s
+                AND c.embedding IS NOT NULL
+            ORDER BY c.embedding OPERATOR({}.<=>) %s::{}, c.id
+            LIMIT %s
+        """).format(
+                    sql.Identifier(_vector_schema),
+                    sql.Identifier(_vector_schema, "vector"),
                 ),
+                (user_id, document_ids, settings.EMBEDDING_MODEL, query, limit),
             )
         ).fetchall()

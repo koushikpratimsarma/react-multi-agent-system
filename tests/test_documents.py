@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import fitz
 import numpy as np
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api.router.documents import router
@@ -207,24 +207,6 @@ class LocalMiniLMTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DocumentSchemaTests(unittest.TestCase):
-    def test_schema_uses_plain_postgres_and_preserves_originals(self):
-        from db import documents as store
-
-        connection = Mock()
-        with (
-            patch.object(store, "ready", False),
-            patch.object(store.psycopg, "connect") as connect,
-        ):
-            connect.return_value.__enter__.return_value = connection
-            self.assertTrue(store.init_document_schema())
-        sql = "\n".join(call.args[0] for call in connection.execute.call_args_list)
-        self.assertNotIn("CREATE EXTENSION", sql)
-        self.assertNotIn("::vector", sql)
-        self.assertNotIn("DROP TABLE", sql)
-        self.assertIn("original BYTEA NOT NULL", sql)
-        self.assertIn("DROP COLUMN IF EXISTS embedding", sql)
-        self.assertIn("document_vector_deletions", sql)
-
     def test_schema_failure_keeps_ordinary_chat_independent(self):
         from db import documents as store
 
@@ -242,13 +224,6 @@ class DocumentSchemaTests(unittest.TestCase):
 
 class DocumentApiTests(unittest.TestCase):
     def setUp(self):
-        for target in (
-            "api.router.documents.vector_store.get_client",
-            "api.router.documents.store.flush_vector_deletions",
-        ):
-            patcher = patch(target, new=AsyncMock())
-            patcher.start()
-            self.addCleanup(patcher.stop)
         self.app = FastAPI()
         self.app.include_router(router)
         self.user = SimpleNamespace(id=7)
@@ -296,12 +271,13 @@ class DocumentApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         create.assert_not_awaited()
 
-    def test_qdrant_outage_rejects_upload_without_storing_an_original(self):
+    def test_unavailable_store_rejects_upload_without_storing_an_original(self):
         with (
-            patch("api.router.documents.store.require_store"),
             patch(
-                "api.router.documents.vector_store.get_client",
-                new=AsyncMock(side_effect=ConnectionError),
+                "api.router.documents.store.require_store",
+                side_effect=HTTPException(
+                    503, "Document storage is temporarily unavailable."
+                ),
             ),
             patch(
                 "api.router.documents.store.create_document", new=AsyncMock()
@@ -446,13 +422,23 @@ class AttachmentContextTests(unittest.IsolatedAsyncioTestCase):
             {"id": inherited, "filename": "earlier.pdf", "status": "ready"},
             {"id": selected, "filename": "new.docx", "status": "ready"},
         ]
-        with patch("documents.context.store.require_store"), patch(
-            "documents.context.store.bind_documents", new=AsyncMock()
-        ), patch("documents.context.store.list_documents", new=AsyncMock(return_value=files)):
+        with (
+            patch("documents.context.store.require_store"),
+            patch("documents.context.store.bind_documents", new=AsyncMock()),
+            patch(
+                "documents.context.store.list_documents",
+                new=AsyncMock(return_value=files),
+            ),
+        ):
             await attach_to_conversation(request, 7, "owned-thread")
         self.assertEqual(set(request.document_ids), {str(inherited), str(selected)})
-        self.assertEqual(request._submitted_attachments, [{"id": str(selected), "filename": "new.docx"}])
-        self.assertNotIn("_submitted_attachments", ChatRequest.model_json_schema()["properties"])
+        self.assertEqual(
+            request._submitted_attachments,
+            [{"id": str(selected), "filename": "new.docx"}],
+        )
+        self.assertNotIn(
+            "_submitted_attachments", ChatRequest.model_json_schema()["properties"]
+        )
 
     async def test_forbidden_attachment_fails_before_streaming(self):
         from fastapi import HTTPException

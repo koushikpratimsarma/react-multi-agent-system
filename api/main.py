@@ -12,8 +12,7 @@ from api.router.conversations import router as conversations_router
 from api.router.documents import router as documents_router
 from auth.router import api_router as auth_api_router
 from db.database import init_db
-from db.documents import flush_vector_deletions, init_document_schema
-from documents import vector_store
+from db.documents import init_document_schema
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -34,19 +33,8 @@ async def lifespan(app: FastAPI):
         logger.exception("Database initialization failed; application startup aborted.")
         raise
     logger.info("Database schema ready.")
-    documents_ready = await asyncio.to_thread(init_document_schema)
-    try:
-        if documents_ready:
-            try:
-                await vector_store.get_client()
-                await flush_vector_deletions()
-            except Exception:
-                logger.exception(
-                    "Document search unavailable; check Qdrant connection settings."
-                )
-        yield
-    finally:
-        await vector_store.close()
+    await asyncio.to_thread(init_document_schema)
+    yield
 
 
 app = FastAPI(

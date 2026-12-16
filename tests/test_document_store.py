@@ -1,7 +1,7 @@
-"""Opt-in integration checks against PostgreSQL and a running Qdrant server.
+"""Opt-in pgvector integration checks, isolated from application data.
 
-RUN_DOCUMENT_STORE_TESTS=1 creates temporary users and a unique collection.
-All test uploads, users and collection data are removed afterward.
+Set TEST_POSTGRES_URI to a disposable PostgreSQL database with pgvector available.
+Tests use unique schemas and exercise the Supabase-style extensions namespace.
 """
 
 import asyncio
@@ -10,57 +10,68 @@ import json
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import httpx
 import psycopg
 from docx import Document
 from fastapi import FastAPI
+from psycopg import sql
 
 from api.router.documents import router
 from auth.dependencies import get_current_user
-from config import POSTGRES_URI
+from db import database
 from db import documents as store
-from db.database import init_db
-from documents import settings, vector_store
+from documents import settings
 from documents.embeddings import embed
+
+TEST_POSTGRES_URI = os.getenv("TEST_POSTGRES_URI")
 
 
 @unittest.skipUnless(
-    os.getenv("RUN_DOCUMENT_STORE_TESTS"),
-    "Set RUN_DOCUMENT_STORE_TESTS for live store checks",
+    TEST_POSTGRES_URI, "Set TEST_POSTGRES_URI for pgvector integration tests"
 )
 class DocumentStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
-    # Psycopg requires SelectorEventLoop on Windows; uvicorn --reload uses it too.
     loop_factory = staticmethod(asyncio.SelectorEventLoop) if os.name == "nt" else None
 
-    @classmethod
-    def setUpClass(cls):
-        init_db()
+    def setUp(self):
+        self.schema = "gyanesh_vector_test_" + uuid4().hex
+        with psycopg.connect(TEST_POSTGRES_URI, autocommit=True) as conn:
+            conn.execute("CREATE SCHEMA IF NOT EXISTS extensions")
+            conn.execute("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions")
+            conn.execute(
+                sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema))
+            )
+        self.addCleanup(self.drop_schema)
+        self.uri = psycopg.conninfo.make_conninfo(
+            TEST_POSTGRES_URI, options="-c search_path=" + self.schema
+        )
+        self.enterContext(patch.object(database, "POSTGRES_URI", self.uri))
+        self.enterContext(patch.object(store, "POSTGRES_URI", self.uri))
+        self.enterContext(patch.object(store, "ready", False))
+        self.enterContext(patch.object(store, "_vector_schema", "public"))
+        database.init_db()
         if not store.init_document_schema():
-            raise RuntimeError("PostgreSQL document schema could not initialize.")
+            raise RuntimeError("The test database must provide the vector extension.")
+        with psycopg.connect(self.uri) as conn:
+            self.users = [
+                conn.execute(
+                    "INSERT INTO users (username, password_hash) VALUES (%s, %s) RETURNING id",
+                    ("vector-test-" + uuid4().hex, "unused-test-hash"),
+                ).fetchone()[0]
+                for _ in range(2)
+            ]
+        self.vector = [1.0] + [0.0] * 383
+
+    def drop_schema(self):
+        assert self.schema.startswith("gyanesh_vector_test_")
+        with psycopg.connect(TEST_POSTGRES_URI, autocommit=True) as conn:
+            conn.execute(
+                sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema))
+            )
 
     async def asyncSetUp(self):
-        self.collection = "gyanesh_test_" + uuid4().hex
-        self.patcher = patch.object(settings, "QDRANT_COLLECTION", self.collection)
-        self.patcher.start()
-        self.client = await vector_store.get_client()
-        self.users = []
-        self.http = None
-        self.addAsyncCleanup(self.cleanup)
-        async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-            for _ in range(2):
-                row = await (
-                    await conn.execute(
-                        "INSERT INTO users (username, password_hash) VALUES (%s, %s) RETURNING id",
-                        (
-                            "qdrant_test_" + uuid4().hex,
-                            "unused-integration-test-account",
-                        ),
-                    )
-                ).fetchone()
-                self.users.append(row[0])
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
@@ -69,58 +80,42 @@ class DocumentStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.http = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         )
-        self.vector = [1.0] + [0.0] * 383
-
-    async def cleanup(self):
-        try:
-            if self.http is not None:
-                await self.http.aclose()
-            # This name is generated by this test, never a configured user collection.
-            assert self.collection.startswith("gyanesh_test_")
-            await self.client.delete_collection(self.collection)
-            async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-                await conn.execute(
-                    "DELETE FROM document_vector_deletions WHERE user_id = ANY(%s)",
-                    (self.users,),
-                )
-                await conn.execute(
-                    "DELETE FROM chat_messages WHERE thread_id IN "
-                    "(SELECT thread_id FROM conversations WHERE user_id = ANY(%s))",
-                    (self.users,),
-                )
-                await conn.execute(
-                    "DELETE FROM users WHERE id = ANY(%s)", (self.users,)
-                )
-        finally:
-            await vector_store.close()
-            self.patcher.stop()
+        self.addAsyncCleanup(self.http.aclose)
 
     def docx_bytes(self):
-        doc = Document()
-        doc.add_paragraph("Project Aurora is a research prototype.")
-        doc.add_paragraph("The evaluation found low recall for scanned tables.")
+        document = Document()
+        document.add_paragraph("Project Aurora is a research prototype.")
+        document.add_paragraph("The evaluation found low recall for scanned tables.")
         stream = io.BytesIO()
-        doc.save(stream)
+        document.save(stream)
         return stream.getvalue()
 
-    async def create_indexed_document(self, count=1):
-        doc = await store.create_document(
-            self.users[0], "evidence.pdf", "application/pdf", b"%PDF-1.7"
+    async def indexed_document(self, owner=None, vectors=None):
+        owner = owner or self.users[0]
+        document = await store.create_document(
+            owner, "evidence.pdf", "application/pdf", b"%PDF-1.7"
         )
-        doc_id = str(doc["id"])
+        doc_id = str(document["id"])
+        vectors = vectors or [self.vector]
         await store.finish_document(
-            self.users[0],
+            owner,
             doc_id,
             [
                 {"page": 3, "content": f"Evidence passage {index}."}
-                for index in range(count)
+                for index in range(len(vectors))
             ],
-            [self.vector] * count,
+            vectors,
             3,
         )
         return doc_id
 
-    async def test_upload_docx_retrieve_citations_open_original_and_delete(self):
+    def chunk_count(self, doc_id):
+        with psycopg.connect(self.uri) as conn:
+            return conn.execute(
+                "SELECT count(*) FROM document_chunks WHERE document_id = %s", (doc_id,)
+            ).fetchone()[0]
+
+    async def test_docx_upload_retrieval_citations_and_authenticated_original(self):
         from agents.retrieval.agent import ask_retrieval_agent
 
         original = self.docx_bytes()
@@ -136,9 +131,9 @@ class DocumentStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 202, response.text)
         doc_id = response.json()["id"]
-        status = await self.http.get("/api/documents/" + doc_id)
-        self.assertEqual(status.json()["status"], "ready", status.text)
-        self.assertIsNone(status.json()["pages"])
+        status = (await self.http.get("/api/documents/" + doc_id)).json()
+        self.assertEqual(status["status"], "ready", status)
+        self.assertIsNone(status["pages"])
         self.assertEqual(
             (await self.http.get(f"/api/documents/{doc_id}/content")).content, original
         )
@@ -149,9 +144,8 @@ class DocumentStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(
             await store.get_document(self.users[1], doc_id, original=True)
         )
-        writer = Mock()
         runtime = SimpleNamespace(
-            stream_writer=writer,
+            stream_writer=Mock(),
             config={
                 "configurable": {
                     "user_id": self.users[0],
@@ -167,89 +161,49 @@ class DocumentStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(source["passage"], 1)
         self.assertNotIn("page", source)
         self.assertTrue(source["url"].endswith(f"/api/documents/{doc_id}/content"))
-        points, _ = await self.client.scroll(self.collection, with_payload=True)
-        self.assertEqual(
-            set(points[0].payload), {"user_id", "document_id", "embedding_model"}
-        )
         removed = await self.http.delete("/api/documents/" + doc_id)
         self.assertEqual(removed.status_code, 204)
+        self.assertEqual(self.chunk_count(doc_id), 0)
         self.assertEqual(
             (await self.http.get(f"/api/documents/{doc_id}/content")).status_code, 404
         )
-        self.assertEqual((await self.client.count(self.collection)).count, 0)
 
-    async def test_partial_vector_failure_rolls_back_text_and_cleans_vectors(self):
-        index = vector_store.index_document
-
-        async def partially_written(*args):
-            await index(*args)
-            raise ConnectionError("Simulated failure after a vector write")
-
-        with (
-            patch.object(vector_store, "index_document", side_effect=partially_written),
-            self.assertLogs("documents.processing", level="ERROR"),
-        ):
-            response = await self.http.post(
-                "/api/documents", files={"file": ("failed.docx", self.docx_bytes())}
+    async def test_cosine_ranking_scopes_owner_files_and_model_before_limit(self):
+        own = await self.indexed_document(
+            vectors=[self.vector, [0.0, 1.0] + [0.0] * 382, [-1.0] + [0.0] * 383]
+        )
+        other = await self.indexed_document(owner=self.users[1])
+        unselected = await self.indexed_document()
+        evidence = await store.search_chunks(
+            self.users[0], [own, other], self.vector, limit=2
+        )
+        self.assertEqual([item["ordinal"] for item in evidence], [0, 1])
+        self.assertEqual({item["document_id"] for item in evidence}, {own})
+        self.assertNotIn(unselected, [item["document_id"] for item in evidence])
+        with psycopg.connect(self.uri) as conn:
+            conn.execute(
+                "UPDATE uploaded_documents SET embedding_model = 'different-model' WHERE id = %s",
+                (own,),
             )
-        doc_id = response.json()["id"]
-        status = (await self.http.get("/api/documents/" + doc_id)).json()
-        self.assertEqual(status["status"], "failed")
-        self.assertEqual((await self.client.count(self.collection)).count, 0)
-        async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-            count = await (
-                await conn.execute(
-                    "SELECT count(*) FROM document_chunks WHERE document_id = %s",
-                    (doc_id,),
-                )
-            ).fetchone()
-        self.assertEqual(count[0], 0)
         self.assertEqual(
-            await store.search_chunks(self.users[0], [doc_id], self.vector), []
+            await store.search_chunks(self.users[0], [own], self.vector), []
         )
-        self.assertIsNotNone(
-            await store.get_document(self.users[0], doc_id, original=True)
-        )
+        with self.assertRaises(ValueError):
+            await store.bind_documents(self.users[0], await self.thread(), [own])
 
-    async def test_deletion_survives_qdrant_outage_and_retries(self):
-        doc_id = await self.create_indexed_document()
-        self.assertTrue(await store.remove_document(self.users[0], doc_id, None))
-        with (
-            patch.object(
-                vector_store,
-                "delete_document",
-                new=AsyncMock(side_effect=ConnectionError),
-            ),
-            self.assertLogs("db.documents", level="ERROR"),
-        ):
-            await store.flush_vector_deletions()
-        self.assertIsNone(await store.get_document(self.users[0], doc_id))
-        self.assertEqual((await self.client.count(self.collection)).count, 1)
-        # Stale vector IDs can never return deleted source text.
-        self.assertEqual(
-            await store.search_chunks(self.users[0], [doc_id], self.vector), []
-        )
-        async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-            queued = await (
-                await conn.execute(
-                    "SELECT count(*) FROM document_vector_deletions WHERE document_id = %s",
-                    (doc_id,),
-                )
-            ).fetchone()
-        self.assertEqual(queued[0], 1)
-        await store.flush_vector_deletions()
-        self.assertEqual((await self.client.count(self.collection)).count, 0)
-        async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-            queued = await (
-                await conn.execute(
-                    "SELECT count(*) FROM document_vector_deletions WHERE document_id = %s",
-                    (doc_id,),
-                )
-            ).fetchone()
-        self.assertEqual(queued[0], 0)
+    async def thread(self):
+        thread_id = "vector-thread-" + uuid4().hex
+        with psycopg.connect(self.uri) as conn:
+            conn.execute(
+                "INSERT INTO conversations (thread_id, user_id) VALUES (%s, %s)",
+                (thread_id, self.users[0]),
+            )
+        return thread_id
 
-    async def test_retry_and_multiple_conversation_bindings_preserve_documents(self):
-        doc_id = await self.create_indexed_document(count=2)
+    async def test_retry_and_multiple_chat_bindings_preserve_file_until_last_removal(
+        self,
+    ):
+        doc_id = await self.indexed_document(vectors=[self.vector, self.vector])
         await store.finish_document(
             self.users[0],
             doc_id,
@@ -257,66 +211,179 @@ class DocumentStoreIntegrationTests(unittest.IsolatedAsyncioTestCase):
             [self.vector],
             3,
         )
-        self.assertEqual((await self.client.count(self.collection)).count, 1)
-        threads = ["qdrant-test-" + uuid4().hex for _ in range(2)]
-        async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-            for thread in threads:
-                await conn.execute(
-                    "INSERT INTO conversations (thread_id, user_id) VALUES (%s, %s)",
-                    (thread, self.users[0]),
-                )
-        for thread in threads:
-            await store.bind_documents(self.users[0], thread, [doc_id])
-        self.assertIn(
-            "Reindexed evidence",
-            (await store.previews(self.users[0], [doc_id]))[0]["preview"],
-        )
-        self.assertTrue(await store.remove_document(self.users[0], doc_id, threads[0]))
-        await store.flush_vector_deletions()
-        self.assertIsNotNone(await store.get_document(self.users[0], doc_id))
-        self.assertEqual((await self.client.count(self.collection)).count, 1)
-        self.assertTrue(await store.remove_document(self.users[0], doc_id, threads[1]))
-        await store.flush_vector_deletions()
-        self.assertIsNone(await store.get_document(self.users[0], doc_id))
-        self.assertEqual((await self.client.count(self.collection)).count, 0)
-
-
-    async def test_sent_file_is_saved_with_question_and_inherited_by_followups(self):
-        from api.schemas.chat import ChatRequest
-        from db.database import async_save_message, get_messages
-        from documents.context import attach_to_conversation
-
-        doc_id = await self.create_indexed_document()
-        thread = "qdrant-test-" + uuid4().hex
-        async with await psycopg.AsyncConnection.connect(POSTGRES_URI) as conn:
-            await conn.execute(
-                "INSERT INTO conversations (thread_id, user_id) VALUES (%s, %s)",
-                (thread, self.users[0]),
-            )
-        first = ChatRequest(message="Read this document", document_ids=[doc_id])
-        await attach_to_conversation(first, self.users[0], thread)
-        await async_save_message(
-            thread, self.users[0], "user", first.message,
-            attachments=first._submitted_attachments,
-        )
-        followup = ChatRequest(message="Explain it further", thread_id=thread)
-        await attach_to_conversation(followup, self.users[0], thread)
-        await async_save_message(
-            thread, self.users[0], "user", followup.message,
-            attachments=followup._submitted_attachments,
-        )
-        self.assertEqual(followup.document_ids, [doc_id])
-        self.assertEqual(followup._submitted_attachments, [])
-        messages = await get_messages(thread, self.users[0])
-        by_content = {item["content"]: item for item in messages}
-        self.assertEqual(by_content[first.message]["attachments"], [
-            {"id": doc_id, "filename": "evidence.pdf"},
-        ])
-        self.assertEqual(by_content[followup.message]["attachments"], [])
-        # Draft deletion cannot remove a file already bound to this conversation.
+        self.assertEqual(self.chunk_count(doc_id), 1)
+        threads = [await self.thread(), await self.thread()]
+        for thread_id in threads:
+            await store.bind_documents(self.users[0], thread_id, [doc_id])
+        self.assertFalse(await store.remove_document(self.users[1], doc_id, None))
         await store.remove_document(self.users[0], doc_id, None)
         self.assertIsNotNone(await store.get_document(self.users[0], doc_id))
-        evidence = await store.search_chunks(
-            self.users[0], followup.document_ids, self.vector,
+        await store.remove_document(self.users[0], doc_id, threads[0])
+        self.assertEqual(self.chunk_count(doc_id), 1)
+        self.assertTrue(await store.search_chunks(self.users[0], [doc_id], self.vector))
+        await store.remove_document(self.users[0], doc_id, threads[1])
+        self.assertIsNone(await store.get_document(self.users[0], doc_id))
+        self.assertEqual(self.chunk_count(doc_id), 0)
+
+    async def test_failed_write_rolls_back_chunks_vectors_and_ready_status(self):
+        document = await store.create_document(
+            self.users[0], "failed.pdf", "application/pdf", b"%PDF-1.7"
         )
-        self.assertIn("Evidence passage", evidence[0]["content"])
+        doc_id = str(document["id"])
+        with self.assertRaises(psycopg.errors.NotNullViolation):
+            await store.finish_document(
+                self.users[0],
+                doc_id,
+                [
+                    {"page": 1, "content": "First chunk."},
+                    {"page": None, "content": "Invalid page."},
+                ],
+                [self.vector, self.vector],
+                2,
+            )
+        self.assertEqual(self.chunk_count(doc_id), 0)
+        self.assertEqual(
+            (await store.get_document(self.users[0], doc_id))["status"], "processing"
+        )
+        await store.fail_document(self.users[0], doc_id, "Indexing failed.")
+        self.assertEqual(
+            await store.search_chunks(self.users[0], [doc_id], self.vector), []
+        )
+        self.assertIsNotNone(
+            await store.get_document(self.users[0], doc_id, original=True)
+        )
+
+    async def test_invalid_vectors_cannot_replace_existing_ready_evidence(self):
+        doc_id = await self.indexed_document()
+        for vector in (
+            [0.0] * 384,
+            [1.0] * 383,
+            [float("nan")] + [0.0] * 383,
+            [float("inf")] + [0.0] * 383,
+        ):
+            with self.subTest(value=str(vector[0])), self.assertRaises(ValueError):
+                await store.finish_document(
+                    self.users[0],
+                    doc_id,
+                    [{"page": 1, "content": "Bad update"}],
+                    [vector],
+                    1,
+                )
+        self.assertEqual(self.chunk_count(doc_id), 1)
+        self.assertEqual(
+            (await store.get_document(self.users[0], doc_id))["status"], "ready"
+        )
+        self.assertEqual(
+            (await store.search_chunks(self.users[0], [doc_id], self.vector))[0][
+                "content"
+            ],
+            "Evidence passage 0.",
+        )
+        self.assertEqual(await store.search_chunks(self.users[0], [], self.vector), [])
+
+    async def test_followup_inherits_file_and_history_keeps_original_attachment(self):
+        from api.schemas.chat import ChatRequest
+        from documents.context import attach_to_conversation
+
+        doc_id = await self.indexed_document()
+        thread_id = await self.thread()
+        first = ChatRequest(message="Read this document", document_ids=[doc_id])
+        await attach_to_conversation(first, self.users[0], thread_id)
+        await database.async_save_message(
+            thread_id,
+            self.users[0],
+            "user",
+            first.message,
+            attachments=first._submitted_attachments,
+        )
+        followup = ChatRequest(message="Explain it further", thread_id=thread_id)
+        await attach_to_conversation(followup, self.users[0], thread_id)
+        self.assertEqual(followup.document_ids, [doc_id])
+        self.assertEqual(followup._submitted_attachments, [])
+        stored = await database.get_messages(thread_id, self.users[0])
+        self.assertEqual(
+            stored[0]["attachments"], [{"id": doc_id, "filename": "evidence.pdf"}]
+        )
+        self.assertTrue(
+            await store.search_chunks(self.users[0], followup.document_ids, self.vector)
+        )
+
+    async def test_schema_upgrade_preserves_originals_and_text_without_vectors(self):
+        doc_id = await self.indexed_document()
+        with psycopg.connect(self.uri) as conn:
+            conn.execute("ALTER TABLE document_chunks DROP COLUMN embedding")
+            conn.execute(
+                "ALTER TABLE uploaded_documents ADD COLUMN vector_collection TEXT"
+            )
+            conn.execute(
+                "CREATE TABLE document_vector_deletions (document_id UUID PRIMARY KEY, user_id BIGINT)"
+            )
+        self.assertTrue(store.init_document_schema())
+        document = await store.get_document(self.users[0], doc_id, original=True)
+        self.assertEqual(bytes(document["original"]), b"%PDF-1.7")
+        self.assertEqual(document["status"], "failed")
+        self.assertIn("upload", document["error"])
+        self.assertEqual(self.chunk_count(doc_id), 1)
+        self.assertEqual(
+            await store.search_chunks(self.users[0], [doc_id], self.vector), []
+        )
+        self.assertTrue(store.init_document_schema())
+        with psycopg.connect(self.uri) as conn:
+            self.assertIsNone(
+                conn.execute(
+                    "SELECT to_regclass('document_vector_deletions')"
+                ).fetchone()[0]
+            )
+        await store.finish_document(
+            self.users[0], doc_id, [{"page": 1, "content": "Updated"}], [self.vector], 1
+        )
+        self.assertTrue(store.init_document_schema())
+        self.assertEqual(
+            (await store.get_document(self.users[0], doc_id))["status"], "ready"
+        )
+
+    async def test_files_needing_reupload_do_not_exhaust_active_chat_limit(self):
+        thread_id = await self.thread()
+        previous = [
+            await self.indexed_document() for _ in range(settings.MAX_DOCUMENTS)
+        ]
+        await store.bind_documents(self.users[0], thread_id, previous)
+        with psycopg.connect(self.uri) as conn:
+            conn.execute(
+                "UPDATE uploaded_documents SET status = 'failed' WHERE id = ANY(%s::uuid[])",
+                (previous,),
+            )
+        replacement = await self.indexed_document()
+        await store.bind_documents(self.users[0], thread_id, [replacement])
+        files = await store.list_documents(self.users[0], thread_id)
+        self.assertEqual(sum(item["status"] == "ready" for item in files), 1)
+        self.assertEqual(len(files), 6)
+        self.assertIsNotNone(
+            await store.get_document(self.users[0], previous[0], original=True)
+        )
+
+    async def test_document_tables_deny_direct_unprivileged_reads(self):
+        doc_id = await self.indexed_document()
+        role = "vector_reader_" + uuid4().hex
+        with psycopg.connect(self.uri) as conn, conn.transaction(force_rollback=True):
+            conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
+            conn.execute(
+                sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+                    sql.Identifier(self.schema), sql.Identifier(role)
+                )
+            )
+            conn.execute(
+                sql.SQL(
+                    "GRANT SELECT ON uploaded_documents, document_chunks, conversation_documents TO {}"
+                ).format(sql.Identifier(role))
+            )
+            conn.execute(sql.SQL("SET LOCAL ROLE {}").format(sql.Identifier(role)))
+            self.assertEqual(
+                conn.execute("SELECT count(*) FROM uploaded_documents").fetchone()[0], 0
+            )
+            self.assertEqual(
+                conn.execute("SELECT count(*) FROM document_chunks").fetchone()[0], 0
+            )
+        self.assertIsNotNone(
+            await store.get_document(self.users[0], doc_id, original=True)
+        )

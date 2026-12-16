@@ -43,7 +43,10 @@ export function useAttachments(threadId?: string) {
       const files = await api.list(threadId)
       if (generation !== version.current) return
       // Bound files belong to sent messages, never to the removable draft.
-      files.forEach((file) => sentIds.current.add(file.id))
+      files.forEach((file) => {
+        if (file.status === 'failed') sentIds.current.delete(file.id)
+        else sentIds.current.add(file.id)
+      })
       setSentCount(sentIds.current.size)
     } catch (reason) {
       if (generation === version.current)

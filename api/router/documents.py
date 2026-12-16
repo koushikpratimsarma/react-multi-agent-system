@@ -17,7 +17,7 @@ from api.schemas.documents import DocumentOut
 from auth.dependencies import get_current_user
 from auth.schemas import UserOut
 from db import documents as store
-from documents import settings, vector_store
+from documents import settings
 from documents.processing import process_document, validate_upload
 
 CurrentUser = Annotated[UserOut, Depends(get_current_user)]
@@ -30,15 +30,8 @@ async def upload_document(
     file: UploadFile,
     user: CurrentUser,
 ):
-    store.require_store()
     try:
-        try:
-            await vector_store.get_client()
-        except Exception as exc:
-            raise HTTPException(
-                503,
-                "Document search is temporarily unavailable. Please try again shortly.",
-            ) from exc
+        store.require_store()
         content = await file.read(settings.MAX_FILE_BYTES + 1)
         filename, suffix, media_type = validate_upload(file.filename or "", content)
     except ValueError as exc:
@@ -46,7 +39,6 @@ async def upload_document(
     finally:
         await file.close()
     document = await store.create_document(user.id, filename, media_type, content)
-    background.add_task(store.flush_vector_deletions)
     background.add_task(process_document, user.id, str(document["id"]), content, suffix)
     return document
 
@@ -85,10 +77,8 @@ async def document_content(document_id: UUID, user: CurrentUser):
 async def remove_document(
     document_id: UUID,
     user: CurrentUser,
-    background: BackgroundTasks,
     thread_id: str | None = None,
 ):
     if not await store.remove_document(user.id, str(document_id), thread_id):
         raise HTTPException(404, "Document not found.")
-    background.add_task(store.flush_vector_deletions)
     return Response(status_code=204)
