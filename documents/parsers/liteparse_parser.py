@@ -9,6 +9,19 @@ from documents.settings import MAX_PAGES, OCR_BACKEND
 
 
 def parse_document(content: bytes, suffix: str) -> list[tuple[int, str]]:
+    if suffix.lower() == ".pdf":
+        import fitz
+
+        with fitz.open(stream=content, filetype="pdf") as document:
+            if len(document) > MAX_PAGES:
+                raise ValueError(f"Documents can contain at most {MAX_PAGES} pages.")
+            pages = [
+                (index + 1, page.get_text().strip())
+                for index, page in enumerate(document)
+            ]
+            if pages and all(text for _, text in pages):
+                return pages
+
     # Temporary files keep the original type and are removed after parsing.
     with TemporaryDirectory(prefix="gyanesh-document-") as directory:
         path = Path(directory) / ("document" + suffix)
@@ -18,6 +31,8 @@ def parse_document(content: bytes, suffix: str) -> list[tuple[int, str]]:
             max_pages=MAX_PAGES + 1,
             output_format="markdown",
             extract_blocks=True,
+            # Bound raster memory: 150 DPI uses a quarter of the pixels of 300 DPI.
+            dpi=150,
             pool_size=1,
             parse_timeout=90,
             num_workers=1,

@@ -39,12 +39,12 @@ COPY pyproject.toml uv.lock ./
 
 RUN uv sync --frozen
 
-# Download OCR weights at build time, never during an upload request.
+# Download OCRia-nano weights during image build, not during an upload request.
 RUN /app/.venv/bin/lit models pull ocria-nano@1.5.1
 
 # Cache the pinned MiniLM weights independently of other application changes.
 COPY documents/__init__.py documents/settings.py documents/embeddings.py ./documents/
-RUN /app/.venv/bin/python -c "from documents.embeddings import get_model; get_model()"
+RUN /app/.venv/bin/python -c "from documents.embeddings import cache_model; cache_model()"
 
 COPY . .
 

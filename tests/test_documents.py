@@ -37,12 +37,21 @@ class TestTokenizer:
             ]
         }
 
+    def encode(self, text, add_special_tokens=True):
+        offsets = self(text)["offset_mapping"]
+        ids = [10] * len(offsets)
+        if add_special_tokens:
+            ids = [101, *ids, 102]
+        return SimpleNamespace(offsets=offsets, ids=ids)
+
+    def token_to_id(self, token):
+        return {"[SEP]": 102}[token]
+
 
 class DocumentValidationTests(unittest.TestCase):
     def setUp(self):
         self.tokenizer = TestTokenizer()
-        self.model = SimpleNamespace(max_seq_length=256, tokenizer=self.tokenizer)
-        patcher = patch("documents.embeddings._model", self.model)
+        patcher = patch("documents.embeddings._tokenizer", self.tokenizer)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -113,38 +122,57 @@ class DocumentValidationTests(unittest.TestCase):
 
 
 class EmbeddingTests(unittest.IsolatedAsyncioTestCase):
-    async def test_batches_are_encoded_on_cpu_worker_without_blocking_event_loop(self):
+    def session(self):
+        session = Mock()
+        session.get_inputs.return_value = [
+            SimpleNamespace(name=name)
+            for name in ("input_ids", "attention_mask", "token_type_ids")
+        ]
+        return session
+
+    async def test_passages_run_individually_off_thread_and_preserve_order(self):
         main_thread = threading.get_ident()
         observed = []
+        session = self.session()
 
-        def encode(texts, **kwargs):
-            observed.append((threading.get_ident(), texts, kwargs))
-            return np.array([[float(i + 1)] * 384 for i in range(len(texts))])
+        def run(outputs, inputs):
+            index = len(observed)
+            observed.append((threading.get_ident(), inputs))
+            hidden = np.zeros((*inputs["input_ids"].shape, 384), dtype=np.float32)
+            hidden[:, :, index] = 2.0
+            return [hidden]
 
-        with patch(
-            "documents.embeddings.get_model",
-            return_value=SimpleNamespace(encode=encode),
+        session.run.side_effect = run
+        with (
+            patch("documents.embeddings.get_model", return_value=session),
+            patch("documents.embeddings.get_tokenizer", return_value=TestTokenizer()),
         ):
             vectors = await embed(["passage", "query"])
-        self.assertNotEqual(observed[0][0], main_thread)
-        self.assertEqual(observed[0][1], ["passage", "query"])
-        self.assertEqual(observed[0][2]["batch_size"], 16)
-        self.assertTrue(observed[0][2]["normalize_embeddings"])
-        self.assertEqual(vectors[0], [1.0] * 384)
-        self.assertEqual(vectors[1], [2.0] * 384)
+        self.assertEqual(len(observed), 2)
+        self.assertTrue(all(thread != main_thread for thread, _ in observed))
+        self.assertTrue(
+            all(inputs["input_ids"].shape[0] == 1 for _, inputs in observed)
+        )
+        self.assertEqual(vectors[0], [1.0, *([0.0] * 383)])
+        self.assertEqual(vectors[1], [0.0, 1.0, *([0.0] * 382)])
 
     async def test_invalid_or_incomplete_embeddings_are_not_indexed(self):
-        for vectors in (
+        for outputs in (
             [],
-            [[1.0]],
-            [[0.0] * 384],
-            [[float("nan")] * 384],
-            [[float("inf")] * 384],
+            [np.ones((1, 3, 1))],
+            [np.ones((1, 2, 384))],
+            [np.zeros((1, 3, 384))],
+            [np.full((1, 3, 384), float("nan"))],
+            [np.full((1, 3, 384), float("inf"))],
         ):
-            model = SimpleNamespace(encode=Mock(return_value=np.array(vectors)))
+            session = self.session()
+            session.run.return_value = outputs
             with (
-                self.subTest(vectors=len(vectors)),
-                patch("documents.embeddings.get_model", return_value=model),
+                self.subTest(shape=outputs[0].shape if outputs else None),
+                patch("documents.embeddings.get_model", return_value=session),
+                patch(
+                    "documents.embeddings.get_tokenizer", return_value=TestTokenizer()
+                ),
                 self.assertRaises(ValueError),
             ):
                 await embed(["query"])
@@ -160,9 +188,22 @@ class EmbeddingTests(unittest.IsolatedAsyncioTestCase):
                 "documents.embeddings.get_model",
                 side_effect=RuntimeError("Model unavailable"),
             ),
+            patch("documents.embeddings.get_tokenizer", return_value=TestTokenizer()),
             self.assertRaisesRegex(RuntimeError, "unavailable"),
         ):
             await embed(["query"])
+
+    async def test_long_query_keeps_a_separator_within_the_token_limit(self):
+        session = self.session()
+        session.run.return_value = [np.ones((1, 256, 384), dtype=np.float32)]
+        with (
+            patch("documents.embeddings.get_model", return_value=session),
+            patch("documents.embeddings.get_tokenizer", return_value=TestTokenizer()),
+        ):
+            await embed(["word " * 1000])
+        ids = session.run.call_args.args[1]["input_ids"]
+        self.assertEqual(ids.shape, (1, 256))
+        self.assertEqual(ids[0, -1], 102)
 
 
 @unittest.skipUnless(
@@ -189,9 +230,10 @@ class LocalMiniLMTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_wordpieces_preserve_entire_page_and_stay_within_model_limit(
         self,
     ):
-        from documents.embeddings import get_model
+        from documents.embeddings import get_tokenizer
+        from documents.settings import EMBEDDING_MAX_TOKENS
 
-        model = get_model()
+        tokenizer = get_tokenizer()
         text = " ".join(f"document{i}, caf\u00e9: evidence!" for i in range(500))
         chunks = await asyncio.to_thread(chunk_pages, [(3, text), (7, "Final page.")])
         self.assertEqual(chunks[-1], {"page": 7, "content": "Final page."})
@@ -201,8 +243,8 @@ class LocalMiniLMTests(unittest.IsolatedAsyncioTestCase):
             start = text.index(chunk["content"])
             self.assertLessEqual(start, covered_until)
             covered_until = start + len(chunk["content"])
-            ids = model.tokenizer(chunk["content"], truncation=False)["input_ids"]
-            self.assertLessEqual(len(ids), model.max_seq_length)
+            ids = tokenizer.encode(chunk["content"]).ids
+            self.assertLessEqual(len(ids), EMBEDDING_MAX_TOKENS)
         self.assertEqual(covered_until, len(text))
 
 

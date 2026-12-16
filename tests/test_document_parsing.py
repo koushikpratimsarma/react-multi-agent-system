@@ -1,8 +1,8 @@
-"""Opt-in native parser checks. Run after: lit models pull ocria-nano."""
+"""Direct document parsing checks and opt-in OCR with cached OCRia-nano weights."""
 
 import os
-from io import BytesIO
 import unittest
+from io import BytesIO
 
 import fitz
 from docx import Document
@@ -27,7 +27,14 @@ class DirectDocxParsingTests(unittest.TestCase):
         pages = parse_document(content.getvalue(), ".docx")
         self.assertEqual(len(pages), 1)
         text = pages[0][1]
-        for value in ("Document header", "caf\u00e9", "Method\tResult", "Direct parsing\tAvailable", "Final finding.", "Document footer"):
+        for value in (
+            "Document header",
+            "caf\u00e9",
+            "Method\tResult",
+            "Direct parsing\tAvailable",
+            "Final finding.",
+            "Document footer",
+        ):
             self.assertIn(value, text)
         self.assertLess(text.index("First finding"), text.index("Method"))
         self.assertLess(text.index("Available"), text.index("Final finding"))
@@ -41,11 +48,7 @@ class DirectDocxParsingTests(unittest.TestCase):
             parse_document(b"not a DOCX", ".docx")
 
 
-@unittest.skipUnless(
-    os.getenv("RUN_DOCUMENT_PARSER_TESTS"),
-    "Set RUN_DOCUMENT_PARSER_TESTS after installing OCR weights",
-)
-class NativeDocumentParsingTests(unittest.TestCase):
+class DirectPdfParsingTests(unittest.TestCase):
     def test_native_pdf_keeps_physical_page_numbers(self):
         with fitz.open() as document:
             document.new_page().insert_text((60, 70), "Evidence from the first page.")
@@ -56,14 +59,6 @@ class NativeDocumentParsingTests(unittest.TestCase):
         self.assertEqual([number for number, _ in pages], [1, 2])
         self.assertIn("second page", pages[1][1])
 
-    def test_image_ocr_extracts_text(self):
-        with fitz.open() as document:
-            page = document.new_page(width=700, height=200)
-            page.insert_text((40, 100), "Research evidence 2026", fontsize=30)
-            image = page.get_pixmap(matrix=fitz.Matrix(2, 2)).tobytes("png")
-        pages = parse_document(image, ".png")
-        self.assertIn("research evidence", pages[0][1].lower())
-
     def test_total_page_limit_is_not_silently_truncated(self):
         with fitz.open() as document:
             for number in range(101):
@@ -73,6 +68,20 @@ class NativeDocumentParsingTests(unittest.TestCase):
             content = document.tobytes()
         with self.assertRaisesRegex(ValueError, "at most 100"):
             parse_document(content, ".pdf")
+
+
+@unittest.skipUnless(
+    os.getenv("RUN_DOCUMENT_PARSER_TESTS"),
+    "Set RUN_DOCUMENT_PARSER_TESTS with OCRia-nano weights cached",
+)
+class NativeDocumentParsingTests(unittest.TestCase):
+    def test_image_ocr_extracts_text(self):
+        with fitz.open() as document:
+            page = document.new_page(width=700, height=200)
+            page.insert_text((40, 100), "Research evidence 2026", fontsize=30)
+            image = page.get_pixmap(matrix=fitz.Matrix(2, 2)).tobytes("png")
+        pages = parse_document(image, ".png")
+        self.assertIn("research evidence", pages[0][1].lower())
 
 
 if __name__ == "__main__":

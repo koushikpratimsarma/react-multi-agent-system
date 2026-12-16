@@ -18,6 +18,10 @@ dependencies = [
     "langgraph-checkpoint-postgres>=3.1.2",
     "langsmith>=0.10.5",
     "liteparse>=2.23",
+    "huggingface-hub>=0.34,<2",
+    "numpy>=2,<3",
+    "onnxruntime>=1.22,<2",
+    "tokenizers>=0.21,<1",
     "pillow>=12",
     "psycopg[binary]>=3.3.4",
     "pyjwt>=2.15.1",
@@ -26,16 +30,5 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "python-multipart>=0.0.32",
     "requests>=2.34.2",
-    "sentence-transformers>=5.1,<6",
-    "torch>=2.6,<3",
     "uvicorn>=0.52.4",
 ]
-
-# Keep local and Render embeddings on CPU without CUDA packages.
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
-[tool.uv.sources]
-torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]

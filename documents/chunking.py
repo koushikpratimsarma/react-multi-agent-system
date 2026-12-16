@@ -1,16 +1,13 @@
 """Token-bounded chunks that preserve original text and source page groups."""
 
-from documents.embeddings import get_model, token_offsets
-from documents.settings import MAX_CHUNKS
+from documents.embeddings import get_tokenizer, token_offsets
+from documents.settings import EMBEDDING_MAX_TOKENS, MAX_CHUNKS
 
 
 def chunk_pages(
     pages: list[tuple[int, str]], size: int = 224, overlap: int = 32
 ) -> list[dict]:
-    model = get_model()
-    budget = model.max_seq_length - model.tokenizer.num_special_tokens_to_add(
-        pair=False
-    )
+    budget = EMBEDDING_MAX_TOKENS - get_tokenizer().num_special_tokens_to_add(False)
     if not 0 <= overlap < size <= budget:
         raise ValueError(
             "Chunk size must fit MiniLM; overlap must be smaller than size."

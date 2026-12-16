@@ -10,6 +10,8 @@ MAX_CHUNKS = 400
 EMBEDDING_DIMENSIONS = 384
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 EMBEDDING_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+EMBEDDING_ONNX_FILE = "onnx/model_quint8_avx2.onnx"
+EMBEDDING_MAX_TOKENS = 256
 OCR_BACKEND = os.getenv("DOCUMENT_OCR_BACKEND", "ocria-nano")
 ALLOWED_FILES = {
     ".pdf": "application/pdf",
