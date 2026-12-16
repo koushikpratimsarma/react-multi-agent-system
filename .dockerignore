@@ -34,3 +34,6 @@ dist/
 frontend/artifacts/
 frontend/playwright-report/
 frontend/test-results/
+
+# Private local database backups and migration records
+.local-backups/

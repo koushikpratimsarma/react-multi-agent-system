@@ -2,3 +2,6 @@
 .venv/
 __pycache__/
 *.pyc
+
+# Private local database backups and migration records
+.local-backups/
