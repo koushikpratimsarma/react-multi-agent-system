@@ -397,10 +397,10 @@ async def async_save_tool_call(
 # ---------------------------------------------------------
 
 def get_user(username: str):
-    """Fetch a user by username (case-insensitive).
+    """Prefer an exact username; allow case folding only for a unique match.
 
-    Returns a dict with keys ``username``, ``password_hash`` and ``is_admin``,
-    or None when no matching user exists.
+    Legacy databases can contain accounts differing only in capitalization.
+    Never choose arbitrarily between those identities.
     """
     with psycopg.connect(POSTGRES_URI, row_factory=dict_row) as conn:
         with conn.cursor() as cur:
@@ -412,7 +412,11 @@ def get_user(username: str):
                 """,
                 (username,),
             )
-            return cur.fetchone()
+            matches = cur.fetchall()
+            for user in matches:
+                if user["username"] == username:
+                    return user
+            return matches[0] if len(matches) == 1 else None
 
 
 def create_user(

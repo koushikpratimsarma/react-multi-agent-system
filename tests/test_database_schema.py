@@ -71,6 +71,21 @@ class DatabaseSchemaTests(unittest.IsolatedAsyncioTestCase):
                 "created_at TIMESTAMPTZ NOT NULL DEFAULT now()" + activity + ")"
             )
 
+    async def test_user_lookup_preserves_case_distinct_legacy_accounts(self):
+        self.database.init_db()
+        with psycopg.connect(self.uri) as connection:
+            rows = connection.execute(
+                "INSERT INTO users (username, password_hash) VALUES "
+                "('Alice', 'first-account'), ('alice', 'second-account'), "
+                "('Bob', 'unique-account') RETURNING id, username"
+            ).fetchall()
+        identifiers = {name: identifier for identifier, name in rows}
+        for name in ("Alice", "alice"):
+            self.assertEqual(self.database.get_user(name)["id"], identifiers[name])
+        self.assertIsNone(self.database.get_user("ALICE"))
+        self.assertEqual(self.database.get_user("bOB")["id"], identifiers["Bob"])
+        self.assertIsNone(self.database.get_user("missing"))
+
     async def test_fresh_database_saves_defaults_and_research_metadata(self):
         self.database.init_db()
         user_id = self.seed_conversation()
